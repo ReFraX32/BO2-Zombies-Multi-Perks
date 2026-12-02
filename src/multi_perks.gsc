@@ -60,9 +60,12 @@ init()
     level._game_module_point_adjustment = ::point_crusher_multiplier;
     level.original_game_module_game_end_check = level._game_module_game_end_check;
     level._game_module_game_end_check = ::fighters_fizz_game_end_check;
+    level.upside_down_perk_machines = [];
+    level.upside_down_perk_types = [];
     level thread register_zombie_damage_callback( ::custom_zombie_damage_multiplier );
     level thread register_zombie_death_event_callback( ::vulture_zombie_death );
     level thread register_zombie_death_event_callback( ::fighters_fizz_zombie_death );
+    level thread register_zombie_death_event_callback( ::crusaders_zombie_death );
     if(!isDefined(level.player_damage_callbacks))
         level.player_damage_callbacks = [];
     if(level.player_damage_callbacks.size == 0)
@@ -244,7 +247,8 @@ motd_afterlife_perk_preservation_watcher()
 
             saved_timeslip = isDefined(self.timeslip_level) ? self.timeslip_level : 0;
             saved_guardian_lvl = isDefined(self.guardian_angel_level) ? self.guardian_angel_level : 0;
-            saved_jugger = is_true(self.had_juggernog) || self hasPerk("specialty_armorvest") || (saved_timeslip > 0) || (saved_guardian_lvl > 0);
+            saved_vulture_lvl = isDefined(self.vulture_level) ? self.vulture_level : (is_true(self.has_vulture) ? 1 : 0);
+            saved_jugger = is_true(self.had_juggernog) || self hasPerk("specialty_armorvest") || (saved_timeslip > 0) || (saved_guardian_lvl > 0) || (saved_vulture_lvl > 0);
 
             saved_multi_staminup = isDefined(self.multi_staminup_counter) ? self.multi_staminup_counter : 0;
             saved_exo = is_true(self.has_jetpack);
@@ -254,12 +258,26 @@ motd_afterlife_perk_preservation_watcher()
             saved_nitrogen = is_true(self.has_nitrogen_cooled);
             saved_cashback_lvl = isDefined(self.cashback_level) ? self.cashback_level : 0;
             saved_tactiquilla_lvl = isDefined(self.tactiquilla_level) ? self.tactiquilla_level : 0;
-            saved_speedcola = is_true(self.had_speedcola) || self hasPerk("specialty_fastreload") || (saved_cashback_lvl > 0) || (saved_tactiquilla_lvl > 0);
+            saved_tombstone = is_true(self.has_tombstone);
+            saved_ext_custom = self capture_external_custom_perks();
+            saved_custom_zm = self append_custom_zm_perks([]);
+            saved_speedcola = is_true(self.had_speedcola) || self hasPerk("specialty_fastreload") || (saved_cashback_lvl > 0) || (saved_tactiquilla_lvl > 0) || saved_tombstone;
+            saved_vigor_lvl = isDefined(self.vigor_rush_level) ? self.vigor_rush_level : (is_true(self.has_vigor_rush) ? 1 : 0);
+            saved_crusaders_lvl = isDefined(self.crusaders_level) ? self.crusaders_level : (is_true(self.has_crusaders_ale) ? 1 : 0);
+            saved_doubletap = is_true(self.had_doubletap) || self hasPerk("specialty_rof") || (saved_vigor_lvl > 0) || (saved_crusaders_lvl > 0);
 
             while(is_true(self.afterlife) || isDefined(self.e_afterlife_corpse) || is_true(self.keep_perks))
                 wait 0.1;
 
             wait 0.3;
+
+            foreach(czp in saved_custom_zm)
+            {
+                if(!self hasPerk(czp))
+                    self maps\mp\zombies\_zm_perks::give_perk(czp);
+            }
+            if(saved_ext_custom.size > 0)
+                self thread restore_external_custom_perks(saved_ext_custom);
 
             if(saved_qr)
             {
@@ -310,6 +328,13 @@ motd_afterlife_perk_preservation_watcher()
 
             if(saved_jugger && self hasPerk("specialty_armorvest"))
             {
+                if(saved_vulture_lvl > 0)
+                {
+                    self.has_vulture = true;
+                    self.vulture_level = saved_vulture_lvl;
+                    self.vulture_price = 3000 * self.vulture_level;
+                    self.can_buy_vulture = true;
+                }
                 if(saved_timeslip > 0)
                 {
                     self.has_timeslip = true;
@@ -348,12 +373,14 @@ motd_afterlife_perk_preservation_watcher()
                 self.had_staminup = true;
             }
 
-            if(self hasPerk("specialty_fastreload"))
+            if(saved_speedcola && self hasPerk("specialty_fastreload"))
             {
                 if(saved_cashback_lvl > 0)
                 {
                     self.has_cashback = true;
                     self.cashback_level = saved_cashback_lvl;
+                    self.cashback_price = 2000;
+                    self.can_buy_cashback = (saved_cashback_lvl < 4);
                 }
                 if(saved_tactiquilla_lvl > 0)
                 {
@@ -362,12 +389,35 @@ motd_afterlife_perk_preservation_watcher()
                     self thread tactiquilla_sprint_fire_think();
                     self thread tactiquilla_ammo_refund_think();
                 }
+                if(saved_tombstone)
+                {
+                    self.has_tombstone = true;
+                    self.can_buy_tombstone = false;
+                }
                 self.had_speedcola = true;
+            }
+
+            if(saved_doubletap && self hasPerk("specialty_rof"))
+            {
+                if(saved_vigor_lvl > 0)
+                {
+                    self.has_vigor_rush = true;
+                    self.vigor_rush_level = saved_vigor_lvl;
+                    self.vigor_rush_price = 3000 * (self.vigor_rush_level + 1);
+                    self.can_buy_vigor_rush = true;
+                }
+                if(saved_crusaders_lvl > 0)
+                {
+                    self.has_crusaders_ale = true;
+                    self.crusaders_level = saved_crusaders_lvl;
+                    self.crusaders_price = 2000 * (self.crusaders_level + 1);
+                    self.can_buy_crusaders_ale = true;
+                }
+                self.had_doubletap = true;
             }
         }
         else
         {
-            // Involuntary afterlife down (by zombies): player lost all perks!
             self.has_muscle_milk = false;
             self.had_quickrevive = false;
             self.has_whos_who = false;
@@ -433,6 +483,8 @@ motd_afterlife_perk_preservation_watcher()
             self.multi_juggernog_counter = 1;
             self.jugger_price = self.starting_jugger_price;
             self.has_vulture = false;
+            self.vulture_level = 0;
+            self.vulture_price = 3000;
             self.can_buy_vulture = false;
             self.can_buy_multi_jugger = false;
             self.has_dam_a_nade = false;
@@ -442,8 +494,14 @@ motd_afterlife_perk_preservation_watcher()
             self.has_winters_wail = false;
             self.winters_wail_charges = 0;
             self.has_vigor_rush = false;
+            self.vigor_rush_level = 0;
+            self.vigor_rush_price = 3000;
             self.can_buy_vigor_rush = false;
             self notify("stop_vigor_rush");
+            self.has_crusaders_ale = false;
+            self.crusaders_level = 0;
+            self.crusaders_price = 2000;
+            self.can_buy_crusaders_ale = false;
             self.has_timeslip = false;
             self.timeslip_level = 0;
             self.timeslip_price = 2500;
@@ -464,8 +522,12 @@ motd_afterlife_perk_preservation_watcher()
             self.can_buy_speedcola = false;
             self.has_pointcrusher = false;
             self.can_buy_pointcrusher = false;
+            self.has_tombstone = false;
+            self.tombstone_price = 2000;
+            self.can_buy_tombstone = false;
             self.has_cashback = false;
             self.cashback_level = 0;
+            self.cashback_price = 3000;
             self.can_buy_cashback = false;
             self.has_tactiquilla = false;
             self.tactiquilla_level = 0;
@@ -537,12 +599,18 @@ onPlayerSpawned()
             self.waiting_to_revive = 1;
         }
         self reset_perk_values();
+        self notify("tombstone_player_respawned");
+        self thread monitor_last_safe_position();
+        self thread monitor_vulture_stink_shared();
         self thread check_proximity_to_machines();
         self thread perk_bought_check();
         self thread monitor_staminup_speed();
         self thread monitor_juggernog_health();
         self thread dam_a_nade_round_watcher();
         self thread fighters_fizz_watcher();
+        self thread tombstone_coop_watcher();
+        self thread monitor_crusaders_round_repair();
+        self thread monitor_multi_pap_machine();
         self thread monitor_player_weapons();
         self thread multi_perks_inactive_box_watcher();
         self thread motd_afterlife_perk_preservation_watcher();
@@ -571,8 +639,10 @@ reset_perk_values()
     self.can_buy_multi_jugger = false;
 
     self.has_vulture = false;
+    self.vulture_level = 0;
     self.vulture_price = 3000;
     self.can_buy_vulture = false;
+    self.vulture_stink_active = false;
 
     self.has_ethereal_razor = false;
     self.ethereal_razor_level = 0;
@@ -633,6 +703,12 @@ reset_perk_values()
         self setclientdvar("perk_weapReloadMultiplier", "" + level.default_weap_reload_mult);
         setdvar("perk_weapReloadMultiplier", level.default_weap_reload_mult);
     }
+
+    self.has_tombstone = false;
+    self.tombstone_price = 2000;
+    self.can_buy_tombstone = false;
+    self.tombstone_solo_active = false;
+    self.tombstone_saved_lives = undefined;
 
     self.has_cashback = false;
     self.cashback_level = 0;
@@ -726,8 +802,26 @@ reset_perk_values()
     self.can_buy_doubletap_1 = false;
 
     self.has_vigor_rush = false;
+    self.vigor_rush_level = 0;
     self.vigor_rush_price = 3000;
     self.can_buy_vigor_rush = false;
+
+    self.has_crusaders_ale = false;
+    self.crusaders_level = 0;
+    self.crusaders_price = 2000;
+    self.can_buy_crusaders_ale = false;
+
+    self.multi_pap_levels = [];
+    if(isDefined(self.multi_pap_prompt_hud))
+    {
+        self.multi_pap_prompt_hud destroy();
+        self.multi_pap_prompt_hud = undefined;
+    }
+    if(isDefined(self.multi_pap_lvl_hud))
+    {
+        self.multi_pap_lvl_hud destroy();
+        self.multi_pap_lvl_hud = undefined;
+    }
     if(isDefined(level.default_weap_rate_mult))
     {
         self setclientdvar("perk_weapRateMultiplier", "" + level.default_weap_rate_mult);
@@ -847,6 +941,77 @@ cleanup_perk_trigger(perk_type)
     }
 }
 
+is_machine_inverted(ent)
+{
+    if(!isDefined(ent) || !isDefined(ent.angles))
+        return false;
+
+    pitch = angleClamp180(ent.angles[0]);
+    roll = angleClamp180(ent.angles[2]);
+    return (abs(pitch) > 90 || abs(roll) > 90);
+}
+
+find_vending_trigger_for_noteworthy(script_noteworthy)
+{
+    if(!isDefined(script_noteworthy))
+        return undefined;
+
+    vending_triggers = getentarray("zombie_vending", "targetname");
+    if(!isDefined(vending_triggers))
+        return undefined;
+
+    for(i = 0; i < vending_triggers.size; i++)
+    {
+        if(isDefined(vending_triggers[i].script_noteworthy) && vending_triggers[i].script_noteworthy == script_noteworthy)
+            return vending_triggers[i];
+    }
+    return undefined;
+}
+
+resolve_machine_origin(ent, script_noteworthy, perk_type)
+{
+    if(!is_machine_inverted(ent))
+        return ent.origin;
+
+    if(!isDefined(level.upside_down_perk_types))
+        level.upside_down_perk_types = [];
+    if(isDefined(perk_type))
+        level.upside_down_perk_types[perk_type] = true;
+    if(isDefined(script_noteworthy))
+        level.upside_down_perk_types[script_noteworthy] = true;
+
+    trig = find_vending_trigger_for_noteworthy(script_noteworthy);
+    start_pos = ent.origin - (0, 0, 5);
+    end_pos = ent.origin - (0, 0, 260);
+    trace = bullettrace(start_pos, end_pos, 0, ent);
+
+    if(isDefined(trig) && isDefined(trig.clip) && isDefined(trace["entity"]) && trace["entity"] == trig.clip)
+    {
+        trace = bullettrace(trace["position"] - (0, 0, 5), end_pos, 0, trig.clip);
+    }
+
+    if(trace["fraction"] < 1.0 && trace["position"][2] < ent.origin[2] - 20)
+        return trace["position"];
+
+    if(isDefined(trig) && trig.origin[2] < ent.origin[2] - 10)
+        return trig.origin;
+
+    return ent.origin;
+}
+
+is_near_perk_machine(machine_location, perk_ref)
+{
+    if(!isDefined(machine_location))
+        return false;
+
+    if(isDefined(perk_ref) && isDefined(level.upside_down_perk_types) && is_true(level.upside_down_perk_types[perk_ref]))
+    {
+        return (distance2d(self.origin, machine_location) <= 75 && self.origin[2] >= machine_location[2] - 165 && self.origin[2] <= machine_location[2] + 85);
+    }
+
+    return (distance(self.origin, machine_location) <= 70);
+}
+
 get_perk_machine_location(perk_type)
 {
     targetname = undefined;
@@ -895,7 +1060,7 @@ get_perk_machine_location(perk_type)
     {
         ent = getEnt(targetname, "targetname");
         if(isDefined(ent))
-            return ent.origin;
+            return resolve_machine_origin(ent, script_noteworthy, perk_type);
     }
     
     if(isDefined(script_noteworthy))
@@ -1125,7 +1290,7 @@ check_perk_proximity(perk_type, machine_location, last_purchase_time, additional
         return;
     }
         
-    if(distance(self.origin, machine_location) <= 70 && !self.machine_is_in_use && (!isDefined(additional_condition) || !additional_condition))
+    if(self is_near_perk_machine(machine_location, perk_type) && !self.machine_is_in_use && (!isDefined(additional_condition) || !additional_condition))
     {
         if(GetTime() - last_purchase_time >= 200)
         {
@@ -1257,11 +1422,14 @@ get_jugg_hint_string(is_aiming)
     {
         if(self.can_buy_multi_jugger)
             hint = "Hold ^3[{+activate}]^7 for Multi-Juggernog [Cost: " + self.jugger_price + "]";
-        if(!self.has_vulture && self.can_buy_vulture)
+        if(self.can_buy_vulture)
         {
             if(hint != "")
                 hint += " ^1|^7 ";
-            hint += "Press ^3[{+melee}]^7 for Vulture Aid [Cost: " + self.vulture_price + "]";
+            if(!self.has_vulture)
+                hint += "Press ^3[{+melee}]^7 for Vulture Aid [Cost: " + self.vulture_price + "]";
+            else
+                hint += "Press ^3[{+melee}]^7 for Upgrade Vulture Aid [Cost: " + self.vulture_price + "]";
         }
         if(self.can_buy_timeslip && (!self.has_timeslip || self.timeslip_level == 1))
         {
@@ -1290,7 +1458,7 @@ show_multi_juggernog_prompt()
     if(!self hasPerk("specialty_armorvest") || self.is_purchasing)
         return;
     all_jugg_bought = !self.can_buy_multi_jugger
-        && (self.has_vulture || !self.can_buy_vulture)
+        && !self.can_buy_vulture
         && !self.can_buy_ethereal_razor
         && !self.can_buy_dam_a_nade
         && (self.has_timeslip && self.timeslip_level >= 2)
@@ -1411,7 +1579,7 @@ show_jugg_prompt_core(trigger_var)
                         break;
                     }
                 }
-                else if(!self.has_vulture && self.can_buy_vulture && self meleeButtonPressed() && self.score >= self.vulture_price)
+                else if(self.can_buy_vulture && self meleeButtonPressed() && self.score >= self.vulture_price)
                 {
                     if(distance(self.origin, self.original_jugger_machine_location) <= 70)
                     {
@@ -1451,7 +1619,7 @@ show_jugg_prompt_core(trigger_var)
                     }
                 }
                 else if((self useButtonPressed() && self.can_buy_multi_jugger && self.score < self.jugger_price)
-                    || (self meleeButtonPressed() && !self.has_vulture && self.can_buy_vulture && self.score < self.vulture_price)
+                    || (self meleeButtonPressed() && self.can_buy_vulture && self.score < self.vulture_price)
                     || (self sprintButtonPressed() && self.can_buy_timeslip && !self.has_timeslip && self.score < self.timeslip_price)
                     || (self sprintButtonPressed() && self.can_buy_timeslip && self.has_timeslip && self.timeslip_level == 1 && self.score < self.timeslip_upgrade_price))
                 {
@@ -1474,7 +1642,7 @@ get_speedcola_hint_string(is_aiming)
     hint = "";
     if(is_aiming)
     {
-        if(self.can_buy_cashback && self.cashback_level < 2)
+        if(self.can_buy_cashback && self.cashback_level < 4)
         {
             if(self.cashback_level == 0)
                 hint = "Hold ^3[{+activate}]^7 for Cashback Cocktail [Cost: " + self.cashback_price + "]";
@@ -1501,7 +1669,13 @@ get_speedcola_hint_string(is_aiming)
                 hint += " ^1|^7 ";
             hint += "Press ^3[{+melee}]^7 for Multi-Speed Cola [Cost: " + self.speedcola_price + "]";
         }
-        page2_avail = (self.can_buy_cashback && self.cashback_level < 2) || (self.can_buy_tactiquilla && self.tactiquilla_level < 2);
+        if(!self.has_tombstone && self.can_buy_tombstone)
+        {
+            if(hint != "")
+                hint += " ^1|^7 ";
+            hint += "Press ^3[{+breath_sprint}]^7 for Tombstone Soda [Cost: " + self.tombstone_price + "]";
+        }
+        page2_avail = (self.can_buy_cashback && self.cashback_level < 4) || (self.can_buy_tactiquilla && self.tactiquilla_level < 2);
         if(page2_avail)
         {
             if(hint != "")
@@ -1518,7 +1692,7 @@ show_speedcola_pointcrusher_prompt()
     self endon("death");
     if(!self hasPerk("specialty_fastreload") || self.is_purchasing)
         return;
-    if(!self.can_buy_pointcrusher && !self.can_buy_speedcola && (!self.can_buy_cashback || self.cashback_level >= 2) && (!self.can_buy_tactiquilla || self.tactiquilla_level >= 2))
+    if(!self.can_buy_pointcrusher && !self.can_buy_speedcola && (self.has_tombstone || !self.can_buy_tombstone) && (!self.can_buy_cashback || self.cashback_level >= 4) && (!self.can_buy_tactiquilla || self.tactiquilla_level >= 2))
         return;
     if(isDefined(self.current_speedcola_trigger))
         return;
@@ -1553,7 +1727,7 @@ show_speedcola_prompt_core(trigger_var)
 
             if(is_aiming)
             {
-                if(self.can_buy_cashback && self.cashback_level < 2 && self useButtonPressed() && self.score >= self.cashback_price)
+                if(self.can_buy_cashback && self.cashback_level < 4 && self useButtonPressed() && self.score >= self.cashback_price)
                 {
                     if(distance(self.origin, self.original_speedcola_machine_location) <= 70)
                     {
@@ -1592,7 +1766,7 @@ show_speedcola_prompt_core(trigger_var)
                         break;
                     }
                 }
-                else if((self useButtonPressed() && self.can_buy_cashback && self.cashback_level < 2 && self.score < self.cashback_price)
+                else if((self useButtonPressed() && self.can_buy_cashback && self.cashback_level < 4 && self.score < self.cashback_price)
                     || (self meleeButtonPressed() && self.can_buy_tactiquilla && self.tactiquilla_level == 0 && self.score < self.tactiquilla_price)
                     || (self meleeButtonPressed() && self.can_buy_tactiquilla && self.tactiquilla_level == 1 && self.score < self.tactiquilla_upgrade_price))
                 {
@@ -1633,14 +1807,28 @@ show_speedcola_prompt_core(trigger_var)
                         break;
                     }
                 }
+                else if(!self.has_tombstone && self.can_buy_tombstone && self sprintButtonPressed() && self.score >= self.tombstone_price)
+                {
+                    if(distance(self.origin, self.original_speedcola_machine_location) <= 70)
+                    {
+                        if(isDefined(trigger_var))
+                        {
+                            trigger_var delete();
+                            self.current_speedcola_trigger = undefined;
+                        }
+                        self thread process_tombstone_purchase();
+                        break;
+                    }
+                }
                 else if((self useButtonPressed() && self.can_buy_pointcrusher && self.score < self.pointcrusher_price)
-                    || (self meleeButtonPressed() && self.can_buy_speedcola && self.score < self.speedcola_price))
+                    || (self meleeButtonPressed() && self.can_buy_speedcola && self.score < self.speedcola_price)
+                    || (self sprintButtonPressed() && !self.has_tombstone && self.can_buy_tombstone && self.score < self.tombstone_price))
                 {
                     if(distance(self.origin, self.original_speedcola_machine_location) <= 70)
                     {
                         self playsound("evt_perk_deny");
                         self maps\mp\zombies\_zm_audio::create_and_play_dialog("general", "perk_deny", undefined, 0);
-                        while(self useButtonPressed() || self meleeButtonPressed())
+                        while(self useButtonPressed() || self meleeButtonPressed() || self sprintButtonPressed())
                             wait 0.05;
                     }
                 }
@@ -1708,7 +1896,12 @@ show_staminup_prompt()
 
     hint = self get_staminup_hint_string(self adsButtonPressed());
     if(hint != "")
-        self.current_staminup_trigger = self create_trigger_radius(hint, self.original_staminup_machine_location + (0, 0, 30));
+    {
+        trig_pos = self.original_staminup_machine_location + (0, 0, 30);
+        if(isDefined(level.upside_down_perk_types) && is_true(level.upside_down_perk_types["staminup"]) && self.original_staminup_machine_location[2] > self.origin[2] + 60)
+            trig_pos = (self.original_staminup_machine_location[0], self.original_staminup_machine_location[1], self.origin[2] + 30);
+        self.current_staminup_trigger = self create_trigger_radius(hint, trig_pos);
+    }
     if(!isDefined(self.current_staminup_trigger))
         return;
     self show_staminup_prompt_core(self.current_staminup_trigger);
@@ -1738,7 +1931,7 @@ show_staminup_prompt_core(trigger_var)
             {
                 if(self.can_buy_bandolier_bandit && self useButtonPressed() && self.score >= self.bandolier_bandit_price)
                 {
-                    if(distance(self.origin, self.original_staminup_machine_location) <= 70)
+                    if(self is_near_perk_machine(self.original_staminup_machine_location, "staminup"))
                     {
                         if(isDefined(trigger_var))
                         {
@@ -1751,7 +1944,7 @@ show_staminup_prompt_core(trigger_var)
                 }
                 else if(!self.has_blood_bullets && self.can_buy_blood_bullets && self meleeButtonPressed() && self.score >= self.blood_bullets_price)
                 {
-                    if(distance(self.origin, self.original_staminup_machine_location) <= 70)
+                    if(self is_near_perk_machine(self.original_staminup_machine_location, "staminup"))
                     {
                         if(isDefined(trigger_var))
                         {
@@ -1765,7 +1958,7 @@ show_staminup_prompt_core(trigger_var)
                 else if((self useButtonPressed() && self.can_buy_bandolier_bandit && self.score < self.bandolier_bandit_price)
                     || (self meleeButtonPressed() && !self.has_blood_bullets && self.can_buy_blood_bullets && self.score < self.blood_bullets_price))
                 {
-                    if(distance(self.origin, self.original_staminup_machine_location) <= 70)
+                    if(self is_near_perk_machine(self.original_staminup_machine_location, "staminup"))
                     {
                         self playsound("evt_perk_deny");
                         self maps\mp\zombies\_zm_audio::create_and_play_dialog("general", "perk_deny", undefined, 0);
@@ -1778,7 +1971,7 @@ show_staminup_prompt_core(trigger_var)
             {
                 if(!self.has_jetpack && self.can_buy_jetpack && self useButtonPressed() && self.score >= self.jetpack_price)
                 {
-                    if(distance(self.origin, self.original_staminup_machine_location) <= 70)
+                    if(self is_near_perk_machine(self.original_staminup_machine_location, "staminup"))
                     {
                         if(isDefined(trigger_var))
                         {
@@ -1791,7 +1984,7 @@ show_staminup_prompt_core(trigger_var)
                 }
                 else if(self.can_buy_staminup && self meleeButtonPressed() && self.score >= self.staminup_price)
                 {
-                    if(distance(self.origin, self.original_staminup_machine_location) <= 70)
+                    if(self is_near_perk_machine(self.original_staminup_machine_location, "staminup"))
                     {
                         if(isDefined(trigger_var))
                         {
@@ -1804,7 +1997,7 @@ show_staminup_prompt_core(trigger_var)
                 }
                 else if(!self.has_nitrogen_cooled && self.can_buy_nitrogen_cooled && self sprintButtonPressed() && self.score >= self.nitrogen_cooled_price)
                 {
-                    if(distance(self.origin, self.original_staminup_machine_location) <= 70)
+                    if(self is_near_perk_machine(self.original_staminup_machine_location, "staminup"))
                     {
                         if(isDefined(trigger_var))
                         {
@@ -1819,7 +2012,7 @@ show_staminup_prompt_core(trigger_var)
                     || (self meleeButtonPressed() && self.can_buy_staminup && self.score < self.staminup_price)
                     || (self sprintButtonPressed() && !self.has_nitrogen_cooled && self.can_buy_nitrogen_cooled && self.score < self.nitrogen_cooled_price))
                 {
-                    if(distance(self.origin, self.original_staminup_machine_location) <= 70)
+                    if(self is_near_perk_machine(self.original_staminup_machine_location, "staminup"))
                     {
                         self playsound("evt_perk_deny");
                         self maps\mp\zombies\_zm_audio::create_and_play_dialog("general", "perk_deny", undefined, 0);
@@ -2078,11 +2271,14 @@ get_doubletap_hint_string(is_aiming)
     {
         if(self.can_buy_doubletap_1)
             hint = "Hold ^3[{+activate}]^7 for Multi-Double Tap 1.0 [Cost: " + self.doubletap_1_price + "]";
-        if(!self.has_vigor_rush && self.can_buy_vigor_rush)
+        if(self.can_buy_vigor_rush)
         {
             if(hint != "")
                 hint += " ^1|^7 ";
-            hint += "Press ^3[{+melee}]^7 for Vigor Rush [Cost: " + self.vigor_rush_price + "]";
+            if(!self.has_vigor_rush)
+                hint += "Press ^3[{+melee}]^7 for Vigor Rush [Cost: " + self.vigor_rush_price + "]";
+            else
+                hint += "Press ^3[{+melee}]^7 for Upgrade Vigor Rush [Cost: " + self.vigor_rush_price + "]";
         }
     }
     else
@@ -2095,7 +2291,16 @@ get_doubletap_hint_string(is_aiming)
                 hint += " ^1|^7 ";
             hint += "Press ^3[{+melee}]^7 for Winter's Wail [Cost: " + self.winters_wail_price + "]";
         }
-        if(self.can_buy_doubletap_1 || (!self.has_vigor_rush && self.can_buy_vigor_rush))
+        if(self.can_buy_crusaders_ale)
+        {
+            if(hint != "")
+                hint += " ^1|^7 ";
+            if(!self.has_crusaders_ale)
+                hint += "Press ^3[{+breath_sprint}]^7 for Crusaders Ale [Cost: " + self.crusaders_price + "]";
+            else
+                hint += "Press ^3[{+breath_sprint}]^7 for Upgrade Crusaders Ale [Cost: " + self.crusaders_price + "]";
+        }
+        if(self.can_buy_doubletap_1 || self.can_buy_vigor_rush)
         {
             if(hint != "")
                 hint += " ^1|^7 ";
@@ -2111,7 +2316,7 @@ show_punchcola_prompt()
     self endon("death");
     if(!self hasPerk("specialty_rof") || self.is_purchasing)
         return;
-    if(!self.can_buy_punchcola && (self.has_winters_wail || !self.can_buy_winters_wail) && !self.can_buy_doubletap_1 && (self.has_vigor_rush || !self.can_buy_vigor_rush))
+    if(!self.can_buy_punchcola && (self.has_winters_wail || !self.can_buy_winters_wail) && !self.can_buy_crusaders_ale && !self.can_buy_doubletap_1 && !self.can_buy_vigor_rush)
         return;
     if(isDefined(self.current_doubletap_trigger))
         return;
@@ -2159,7 +2364,7 @@ show_doubletap_prompt_core(trigger_var)
                         break;
                     }
                 }
-                else if(!self.has_vigor_rush && self.can_buy_vigor_rush && self meleeButtonPressed() && self.score >= self.vigor_rush_price)
+                else if(self.can_buy_vigor_rush && self meleeButtonPressed() && self.score >= self.vigor_rush_price)
                 {
                     if(distance(self.origin, self.original_doubletap_machine_location) <= 70)
                     {
@@ -2173,7 +2378,7 @@ show_doubletap_prompt_core(trigger_var)
                     }
                 }
                 else if((self useButtonPressed() && self.can_buy_doubletap_1 && self.score < self.doubletap_1_price)
-                    || (self meleeButtonPressed() && !self.has_vigor_rush && self.can_buy_vigor_rush && self.score < self.vigor_rush_price))
+                    || (self meleeButtonPressed() && self.can_buy_vigor_rush && self.score < self.vigor_rush_price))
                 {
                     if(distance(self.origin, self.original_doubletap_machine_location) <= 70)
                     {
@@ -2212,14 +2417,28 @@ show_doubletap_prompt_core(trigger_var)
                         break;
                     }
                 }
+                else if(self.can_buy_crusaders_ale && self sprintButtonPressed() && self.score >= self.crusaders_price)
+                {
+                    if(distance(self.origin, self.original_doubletap_machine_location) <= 70)
+                    {
+                        if(isDefined(trigger_var))
+                        {
+                            trigger_var delete();
+                            self.current_doubletap_trigger = undefined;
+                        }
+                        self thread process_crusaders_ale_purchase();
+                        break;
+                    }
+                }
                 else if((self useButtonPressed() && self.can_buy_punchcola && self.score < self.punchcola_price)
-                    || (self meleeButtonPressed() && !self.has_winters_wail && self.can_buy_winters_wail && self.score < self.winters_wail_price))
+                    || (self meleeButtonPressed() && !self.has_winters_wail && self.can_buy_winters_wail && self.score < self.winters_wail_price)
+                    || (self sprintButtonPressed() && self.can_buy_crusaders_ale && self.score < self.crusaders_price))
                 {
                     if(distance(self.origin, self.original_doubletap_machine_location) <= 70)
                     {
                         self playsound("evt_perk_deny");
                         self maps\mp\zombies\_zm_audio::create_and_play_dialog("general", "perk_deny", undefined, 0);
-                        while(self useButtonPressed() || self meleeButtonPressed())
+                        while(self useButtonPressed() || self meleeButtonPressed() || self sprintButtonPressed())
                             wait 0.05;
                     }
                 }
@@ -2358,7 +2577,7 @@ process_perk_purchase(perk_name, price, machine_location, bottle_name, additiona
     if(isDefined(additional_condition) && additional_condition)
         return;
     
-    if(!isDefined(machine_location) || distance(self.origin, machine_location) > 70)
+    if(!isDefined(machine_location) || !self is_near_perk_machine(machine_location, perk_name))
         return;
     
     self.is_purchasing = true;
@@ -2418,14 +2637,19 @@ process_multi_juggernog_purchase()
 
 process_vulture_purchase()
 {
-    self process_perk_purchase("specialty_armorvest", self.vulture_price, self.original_jugger_machine_location, "zombie_perk_bottle_jugg", self.has_vulture);
+    self process_perk_purchase("specialty_armorvest", self.vulture_price, self.original_jugger_machine_location, "zombie_perk_bottle_jugg");
     self.has_vulture = true;
+    if(!isDefined(self.vulture_level))
+        self.vulture_level = 0;
+    self.vulture_level++;
+    self.vulture_price = 3000 * self.vulture_level;
     self.last_jugger_purchase_time = GetTime();
-    self thread monitor_vulture_stink();
-    self iprintln("^2Vulture Aid Acquired!\n^3Killed zombies can drop ammo, points or a stink cloud.\n^1Stand inside the green stink and zombies will ignore you!");
+    self thread monitor_vulture_stink_shared();
+
+    pts_mult = (self.vulture_level <= 1) ? 5 : (10 * (self.vulture_level - 1));
+    self iprintln("^2Vulture Aid Level " + self.vulture_level + "!\n^3Points Drops: x" + pts_mult + " | Ammo Drops: +10 percent reserves!\n^1Stand inside green stink clouds with your team to make zombies ignore you!");
 }
 
-// Vulture Aid drop: runs on the zombie that died
 vulture_zombie_death()
 {
     if(isDefined(self.attacker) && isPlayer(self.attacker))
@@ -2439,6 +2663,14 @@ vulture_zombie_death()
     }
 }
 
+vulture_drop_cleanup_watcher(owner, drop)
+{
+    drop endon("death");
+    owner waittill_any("death", "disconnect");
+    if(isDefined(drop))
+        drop delete();
+}
+
 vulture_drop(v_origin)
 {
     self endon("disconnect");
@@ -2449,31 +2681,52 @@ vulture_drop(v_origin)
 
     roll = randomint(100);
 
-    // green stink cloud: hides every Vulture owner standing inside it 
     if(roll >= 90)
     {
         drop.stink_active = true;
         level.vulture_stink_clouds[level.vulture_stink_clouds.size] = drop;
 
-        // soft green mist pulses that remain clear to see through inside
         for(i = 0; i < 30; i++)
         {
+            if(!isDefined(drop))
+                break;
             playfxontag(level._effect["poltergeist"], drop, "tag_origin");
             wait 0.75;
         }
 
-        drop.stink_active = false;
-        arrayremovevalue(level.vulture_stink_clouds, drop, 0);
-        drop delete();
+        if(isDefined(drop))
+        {
+            drop.stink_active = false;
+            arrayremovevalue(level.vulture_stink_clouds, drop, 0);
+            drop delete();
+        }
+        else
+        {
+            arrayremovevalue(level.vulture_stink_clouds, undefined, 0);
+        }
         return;
     }
 
     drop.is_ammo = roll < 40;
+    drop setinvisibletoall();
+    drop setvisibletoplayer(self);
+    drop thread vulture_drop_cleanup_watcher(self, drop);
+    wait_network_frame();
+
+    if(!isDefined(drop) || !isDefined(self))
+    {
+        if(isDefined(drop))
+            drop delete();
+        return;
+    }
+
     playfxontag(level._effect["powerup_on"], drop, "tag_origin");
 
-    // the drop only lasts a few seconds, only for the player who earned it
     for(i = 0; i < 80; i++)
     {
+        if(!isDefined(drop))
+            return;
+
         if(distanceSquared(self.origin, drop.origin) < 2304) // ~48 units pickup radius
         {
             playfx(level._effect["powerup_grabbed"], drop.origin);
@@ -2485,7 +2738,7 @@ vulture_drop(v_origin)
                 }
                 else
                 {
-                    self playsound("zmb_weap_wall");
+                    self playsoundtoplayer("zmb_weap_wall", self);
                 }
 
                 self vulture_give_ammo();
@@ -2498,10 +2751,13 @@ vulture_drop(v_origin)
                 }
                 else
                 {
-                    self playsound("zmb_cha_ching");
+                    self playsoundtoplayer("zmb_cha_ching", self);
                 }
 
-                points = randomintrange(1, 6) * 10;
+                v_lvl = (isDefined(self.vulture_level) && self.vulture_level > 0) ? self.vulture_level : 1;
+                v_mult = (v_lvl <= 1) ? 5 : (10 * (v_lvl - 1));
+                points = randomintrange(1, 6) * 10 * v_mult;
+
                 pc_mult = 1;
                 if(isDefined(self.point_multiplier) && self.point_multiplier > 1)
                     pc_mult = self.point_multiplier;
@@ -2517,7 +2773,8 @@ vulture_drop(v_origin)
         wait 0.15;
     }
 
-    drop delete();
+    if(isDefined(drop))
+        drop delete();
 }
 
 bandolier_skip_weapon(weap)
@@ -2541,56 +2798,45 @@ bandolier_get_vanilla_stock(weap)
     if(!isDefined(level.weapon_true_max_stock))
         level.weapon_true_max_stock = [];
 
+    best = 0;
     if(isDefined(level.weapon_true_max_stock[weap]) && level.weapon_true_max_stock[weap] > 0)
-        return level.weapon_true_max_stock[weap];
+        best = level.weapon_true_max_stock[weap];
 
-    // Explicit baseline for starting pistols and Ray Gun Mark 2 in Zombies
-    if(weap == "m1911_zm")
+    // weaponmaxammo() reflects native or mod-edited (.ff weapon asset) maximum reserve stock.
+    // Do NOT use weaponstartammo() when weaponmaxammo() is valid: weapons like m1911_upgraded_zm
+    // have startAmmo (56) > maxAmmo (50) because startAmmo includes the clip.
+    val = weaponmaxammo(weap);
+    if(isDefined(val) && val > best)
+        best = val;
+
+    if(best <= 0)
     {
-        level.weapon_true_max_stock[weap] = 80;
-        return 80;
-    }
-    if(weap == "m1911_upgraded_zm")
-    {
-        level.weapon_true_max_stock[weap] = 50;
-        return 50;
-    }
-    if(weap == "raygun_mark2_upgraded_zm")
-    {
-        level.weapon_true_max_stock[weap] = 201;
-        return 201;
-    }
-    if(weap == "raygun_mark2_zm")
-    {
-        level.weapon_true_max_stock[weap] = 168;
-        return 168;
+        start_val = weaponstartammo(weap);
+        if(isDefined(start_val) && start_val > best)
+            best = start_val;
     }
 
-    // Reserve = weaponmaxammo - weaponclipsize
-    max_tot = weaponmaxammo(weap);
-    clip_sz = weaponclipsize(weap);
-
-    val = 0;
-    if(isDefined(max_tot) && max_tot > 0 && isDefined(clip_sz) && clip_sz > 0 && max_tot > clip_sz)
+    if(isPlayer(self) && self hasWeapon(weap))
     {
-        val = max_tot - clip_sz;
-    }
-    else if(isDefined(max_tot) && max_tot > 0)
-    {
-        val = max_tot;
-    }
-    else
-    {
-        val = weaponstartammo(weap);
+        cur_stock = self getweaponammostock(weap);
+        if(isDefined(cur_stock) && cur_stock > best)
+            best = cur_stock;
     }
 
-    if(!isDefined(val) || val <= 0)
-        val = self getweaponammostock(weap);
+    if(best <= 0)
+    {
+        if(weap == "m1911_zm")
+            best = 80;
+        else if(weap == "m1911_upgraded_zm")
+            best = 50;
+        else if(weap == "raygun_mark2_upgraded_zm")
+            best = 201;
+    }
 
-    if(isDefined(val) && val > 0)
-        level.weapon_true_max_stock[weap] = val;
+    if(best > 0)
+        level.weapon_true_max_stock[weap] = best;
 
-    return val;
+    return best;
 }
 
 bandolier_get_stash_max(weap)
@@ -2686,7 +2932,7 @@ bandolier_hud_update(cur_active_weap)
 vulture_give_ammo()
 {
     weapon = self getCurrentWeapon();
-    if(weapon == "none" || is_offhand_weapon(weapon) || is_placeable_mine(weapon) || is_equipment(weapon))
+    if(!isDefined(weapon) || weapon == "none" || is_offhand_weapon(weapon) || is_placeable_mine(weapon) || is_equipment(weapon) || maps\mp\zombies\_zm_utility::is_zombie_perk_bottle(weapon))
     {
         primaries = self getWeaponsListPrimaries();
         if(isDefined(primaries) && primaries.size > 0)
@@ -2695,20 +2941,44 @@ vulture_give_ammo()
             return;
     }
 
-    base_max = self bandolier_get_vanilla_stock(weapon);
-    if(base_max <= 0)
+    heat_val = self isweaponoverheating(1, weapon);
+    fuel_total = weaponfuellife(weapon);
+    if(isDefined(heat_val) && heat_val > 0)
+    {
+        cool_amt = max(2, int(heat_val * 0.10));
+        is_overheated = self isweaponoverheating();
+        self setweaponoverheating(is_overheated, max(0, heat_val - cool_amt));
         return;
+    }
+    if(isDefined(fuel_total) && fuel_total > 0)
+    {
+        fuel_used = self getweaponammofuel(weapon);
+        if(isDefined(fuel_used) && fuel_used > 0)
+        {
+            refund = max(1, int(fuel_total * 0.10));
+            self setweaponammofuel(weapon, max(0, fuel_used - refund));
+            return;
+        }
+    }
 
+    current = self getweaponammostock(weapon);
+    native_max = weaponmaxammo(weapon);
+    if(isDefined(native_max) && native_max > 0 && !is_true(level.bandolier_true_max_probed[weapon]))
+    {
+        self bandolier_probe_true_max(weapon, current, native_max);
+        current = self getweaponammostock(weapon);
+    }
+
+    base_max = self bandolier_get_vanilla_stock(weapon);
     stash_max = 0;
     if(is_true(self.has_bandolier_bandit))
         stash_max = self bandolier_get_stash_max(weapon);
 
-    current = self getweaponammostock(weapon);
     current_stash = 0;
     if(isDefined(self.bandolier_stash) && isDefined(self.bandolier_stash[weapon]))
         current_stash = self.bandolier_stash[weapon];
 
-    if(current >= base_max && current_stash >= stash_max)
+    if((base_max <= 0 || current >= base_max) && current_stash >= stash_max)
     {
         primaries = self getWeaponsListPrimaries();
         found = false;
@@ -2718,8 +2988,15 @@ vulture_give_ammo()
             {
                 if(p_weap != weapon && !is_offhand_weapon(p_weap) && !is_placeable_mine(p_weap) && !is_equipment(p_weap))
                 {
-                    p_base = self bandolier_get_vanilla_stock(p_weap);
                     p_cur = self getweaponammostock(p_weap);
+                    p_nat = weaponmaxammo(p_weap);
+                    if(isDefined(p_nat) && p_nat > 0 && !is_true(level.bandolier_true_max_probed[p_weap]))
+                    {
+                        self bandolier_probe_true_max(p_weap, p_cur, p_nat);
+                        p_cur = self getweaponammostock(p_weap);
+                    }
+
+                    p_base = self bandolier_get_vanilla_stock(p_weap);
                     p_stash_max = 0;
                     if(is_true(self.has_bandolier_bandit))
                         p_stash_max = self bandolier_get_stash_max(p_weap);
@@ -2730,6 +3007,7 @@ vulture_give_ammo()
                     if((p_base > 0 && p_cur < p_base) || (p_stash < p_stash_max))
                     {
                         weapon = p_weap;
+                        native_max = p_nat;
                         base_max = p_base;
                         current = p_cur;
                         stash_max = p_stash_max;
@@ -2744,28 +3022,61 @@ vulture_give_ammo()
             return;
     }
 
-    bonus = int(base_max * 0.1);
+    if(!isDefined(native_max) || native_max <= 0)
+        native_max = base_max;
+
+    bonus = int(base_max * 0.10);
     if(bonus < 1)
         bonus = 1;
 
-    if(current < base_max)
+    if(isDefined(self.bandolier_debt) && isDefined(self.bandolier_debt[weapon]) && self.bandolier_debt[weapon] > 0)
     {
-        new_stock = min(base_max, current + bonus);
-        self setweaponammostock(weapon, new_stock);
-        overflow = (current + bonus) - base_max;
-        if(overflow > 0 && stash_max > 0)
+        if(bonus >= self.bandolier_debt[weapon])
+        {
+            bonus -= self.bandolier_debt[weapon];
+            self.bandolier_debt[weapon] = 0;
+        }
+        else
+        {
+            self.bandolier_debt[weapon] -= bonus;
+            bonus = 0;
+        }
+        if(bonus <= 0)
+            return;
+    }
+
+    if(base_max > 0 && current < base_max)
+    {
+        added = self bandolier_try_add_stock(weapon, bonus, base_max, native_max);
+        stock_after = self getweaponammostock(weapon);
+
+        if(isDefined(self.bandolier_prev_stock))
+            self.bandolier_prev_stock[weapon] = stock_after;
+
+        overflow = bonus - added;
+        if(overflow > 0 && stash_max > 0 && current_stash < stash_max)
         {
             if(!isDefined(self.bandolier_stash))
                 self.bandolier_stash = [];
-            self.bandolier_stash[weapon] = min(stash_max, current_stash + overflow);
+            self.bandolier_stash[weapon] = int(min(stash_max, current_stash + overflow));
         }
+    }
+    else if(base_max <= 0 && self getfractionmaxammo(weapon) < 1.0)
+    {
+        stock_before = self getweaponammostock(weapon);
+        self setweaponammostock(weapon, stock_before + 1);
+        stock_after = self getweaponammostock(weapon);
+        if(isDefined(self.bandolier_prev_stock))
+            self.bandolier_prev_stock[weapon] = stock_after;
     }
     else if(stash_max > 0 && current_stash < stash_max)
     {
         if(!isDefined(self.bandolier_stash))
             self.bandolier_stash = [];
-        self.bandolier_stash[weapon] = min(stash_max, current_stash + bonus);
+        self.bandolier_stash[weapon] = int(min(stash_max, current_stash + bonus));
     }
+
+    self bandolier_hud_update(self getCurrentWeapon());
 }
 
 player_should_be_ignored()
@@ -2781,41 +3092,43 @@ player_should_be_ignored()
     return false;
 }
 
-// while a Vulture owner stands inside a stink cloud zombies ignore them;
-// all zombies targeting this player lose acquisition and are diverted away
-monitor_vulture_stink()
+monitor_vulture_stink_shared()
 {
     self endon("disconnect");
     self endon("death");
+    self notify("vulture_stink_shared_singleton");
+    self endon("vulture_stink_shared_singleton");
 
     was_inside = false;
 
-    while(self.has_vulture)
+    for(;;)
     {
         inside = false;
-        foreach(cloud in level.vulture_stink_clouds)
+        if(isAlive(self) && self.sessionstate != "spectator" && !self player_should_be_ignored() && isDefined(level.vulture_stink_clouds) && level.vulture_stink_clouds.size > 0)
         {
-            if(isDefined(cloud.stink_active) && cloud.stink_active && distance2d(self.origin, cloud.origin) < 115)
+            foreach(cloud in level.vulture_stink_clouds)
             {
-                inside = true;
-                break;
+                if(isDefined(cloud) && isDefined(cloud.stink_active) && cloud.stink_active && distance2d(self.origin, cloud.origin) < 115 && abs(self.origin[2] - cloud.origin[2]) < 120)
+                {
+                    inside = true;
+                    break;
+                }
             }
         }
 
         if(inside)
         {
+            self.vulture_stink_active = true;
             self.ignoreme = 1;
             zombies = getAiArray(level.zombie_team);
             foreach(z in zombies)
             {
-                if(isDefined(z.favoriteenemy) && z.favoriteenemy == self)
+                if(isDefined(z) && isDefined(z.favoriteenemy) && z.favoriteenemy == self)
                 {
-                    // clear target from zombie
                     z.favoriteenemy = undefined;
                     z notify("stop_find_flesh");
                     z notify("zombie_acquire_enemy");
 
-                    // divert zombie toward dog location or random wander point
                     target_loc = undefined;
                     if(isDefined(level.enemy_dog_locations) && level.enemy_dog_locations.size > 0)
                     {
@@ -2834,12 +3147,13 @@ monitor_vulture_stink()
         }
         else if(was_inside)
         {
+            self.vulture_stink_active = false;
             if(!self player_should_be_ignored())
                 self.ignoreme = 0;
             zombies = getAiArray(level.zombie_team);
             foreach(z in zombies)
             {
-                if(isDefined(z.stopped_by_stink))
+                if(isDefined(z) && isDefined(z.stopped_by_stink))
                 {
                     z.stopped_by_stink = undefined;
                     z notify("stop_find_flesh");
@@ -2852,9 +3166,6 @@ monitor_vulture_stink()
         was_inside = inside;
         wait 0.2;
     }
-
-    if(!self player_should_be_ignored())
-        self.ignoreme = 0;
 }
 
 process_speedcola_pointcrusher_purchase()
@@ -2898,13 +3209,35 @@ process_cashback_purchase()
     if(self.cashback_level == 1)
     {
         self.cashback_price = 2000;
-        self iprintln("^2Cashback Cocktail Acquired!\n^320 percent cash back on all purchases!");
+        self iprintln("^2Cashback Cocktail Level 1!\n^3+20 percent cash back on all purchases (Total: 20 percent)!");
+    }
+    else if(self.cashback_level == 2)
+    {
+        self.cashback_price = 2000;
+        self iprintln("^2Cashback Cocktail Level 2!\n^3+15 percent bonus (Total: 35 percent cash back on all purchases)!");
+    }
+    else if(self.cashback_level == 3)
+    {
+        self.cashback_price = 2000;
+        self iprintln("^2Cashback Cocktail Level 3!\n^3+10 percent bonus (Total: 45 percent cash back on all purchases)!");
     }
     else
     {
         self.can_buy_cashback = false;
-        self iprintln("^2Cashback Cocktail Upgraded!\n^3Total 30 percent cash back on all purchases (Max Level)!");
+        self iprintln("^2Cashback Cocktail Level 4 (MAX)!\n^3+5 percent bonus (Total: 50 percent cash back on all purchases)!");
     }
+}
+
+process_tombstone_purchase()
+{
+    self process_perk_purchase("specialty_fastreload", self.tombstone_price, self.original_speedcola_machine_location, "zombie_perk_bottle_sleight", self.has_tombstone);
+    self.has_tombstone = true;
+    self.can_buy_tombstone = false;
+    self.last_speedcola_purchase_time = GetTime();
+    if(self is_solo_lobby())
+        self iprintln("^2Tombstone Soda Acquired!\n^3Solo: Self-revive while downed keeping all other perks!");
+    else
+        self iprintln("^2Tombstone Soda Acquired!\n^3Co-op: Drops a personal stash of weapons and perks if you bleed out!");
 }
 
 process_tactiquilla_purchase()
@@ -2940,7 +3273,6 @@ restore_player_speed_scale()
     self setmovespeedscale(expected_scale);
 }
 
-/* Clears Tactiquilla reload-sprint state and restores native sprint permission. */
 tactiquilla_restore_reload_sprint()
 {
     self.tactiquilla_is_reloading = false;
@@ -2952,7 +3284,6 @@ tactiquilla_restore_reload_sprint()
     }
 }
 
-/* Watches reload_start events so Tactiquilla Sangria lets players run while reloading. */
 tactiquilla_reload_watcher()
 {
     self endon("disconnect");
@@ -2974,7 +3305,6 @@ tactiquilla_reload_watcher()
     }
 }
 
-/* Clears reload-running state once the reload completes or is interrupted. */
 tactiquilla_reload_end_watcher()
 {
     self endon("disconnect");
@@ -2990,11 +3320,9 @@ tactiquilla_reload_end_watcher()
         evt = self waittill_any_return("reload", "weapon_change", "weapon_change_complete", "grenade_fire", "weapon_fired", "player_downed");
         if(evt == "weapon_fired")
         {
-            // Ignore same-frame/burst shots queued right as reload begins
             if(isDefined(self.tactiquilla_reload_start_time) && (GetTime() - self.tactiquilla_reload_start_time < 150))
                 continue;
 
-            // Dual-wield can fire the opposite hand while the reloading hand is still mid-reload
             cur_wep = self getcurrentweapon();
             if(isDefined(cur_wep) && weapondualwieldweaponname(cur_wep) != "none")
                 continue;
@@ -3025,7 +3353,7 @@ tactiquilla_sprint_fire_think()
 
     while(is_true(self.has_tactiquilla))
     {
-        if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand() || is_true(self.fighters_fizz_active))
+        if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand() || is_true(self.fighters_fizz_active) || is_true(self.tombstone_solo_active))
         {
             self tactiquilla_restore_reload_sprint();
             tactiquilla_post_action_run = false;
@@ -3054,7 +3382,7 @@ tactiquilla_sprint_fire_think()
             }
             else if(!is_true(self.tactiquilla_sprint_blocked_for_reload) && !is_true(self.is_sliding))
             {
-                // Block engine sprint-cancel while reloading so pressing/holding sprint runs at full speed instead of aborting the reload
+                // Block engine sprint-cancel so sprinting does not abort reload
                 if(!isDefined(self._allow_sprint) || self._allow_sprint == 1)
                 {
                     self allowsprint(false);
@@ -3083,12 +3411,10 @@ tactiquilla_sprint_fire_think()
             self.tactiquilla_last_fire_time = cur_time;
         }
 
-        // Short 150ms latch catches single-frame mouse clicks; post-action sprint carries momentum without an arbitrary cutoff
         recently_fired = (isDefined(self.tactiquilla_last_fire_time) && (cur_time - self.tactiquilla_last_fire_time < 150));
         is_firing = (self attackbuttonpressed() && !is_reloading) || recently_fired;
         in_action = is_firing || is_reloading;
 
-        // Carry sprint forward after firing (semi-auto/burst/bolt-action/auto) or reloading until natural sprint stop or stamina exhaustion
         if(!in_action && tactiquilla_boosted && !tactiquilla_post_action_run)
         {
             if(!self isSprinting() && speed_2d > 40 && self getstance() == "stand" && !self adsbuttonpressed() && !self meleeButtonPressed() && !self isswitchingweapons() && !self isthrowinggrenade() && !is_true(self.is_sliding))
@@ -3129,7 +3455,6 @@ tactiquilla_sprint_fire_think()
         was_running = (isDefined(self.tactiquilla_last_sprint_time) && (cur_time - self.tactiquilla_last_sprint_time < 500));
         is_trying_to_run = (self sprintbuttonpressed() || was_running || self isSprinting() || tactiquilla_boosted);
 
-        // Player is firing, reloading, or continuing sprint right after firing/reloading while moving
         if((in_action && is_trying_to_run && speed_2d > 40 && self getstance() == "stand" && !self adsbuttonpressed() && !is_true(self.is_sliding)) || tactiquilla_post_action_run)
         {
             self.tactiquilla_last_sprint_time = cur_time;
@@ -3276,7 +3601,7 @@ process_repairman_purchase()
     self.repairman_level++;
     self.repairman_price = 2000 * (self.repairman_level + 1);
     self.last_quickrevive_purchase_time = GetTime();
-    self iprintln("^2Repairman Rum Level " + self.repairman_level + "!\n^3Repairs window barriers super fast!\n^1Barrier repair points: x" + (4 * self.repairman_level) + "!");
+    self iprintln("^2Repairman Rum Level " + self.repairman_level + "!\n^3Repairs window barriers super fast!\n^1Barrier repair points: x" + (10 * self.repairman_level) + "!");
 }
 
 process_ethereal_razor_purchase()
@@ -3287,7 +3612,7 @@ process_ethereal_razor_purchase()
     self.ethereal_razor_level++;
     self.ethereal_razor_price = 3000 * (self.ethereal_razor_level + 1);
     self.last_jugger_purchase_time = GetTime();
-    self iprintln("^2Ethereal Razor Level " + self.ethereal_razor_level + "!\n^3Melee damage: x" + (5 * self.ethereal_razor_level) + "!\n^1Melee cleaves nearby zombies and heals you!");
+    self iprintln("^2Ethereal Razor Level " + self.ethereal_razor_level + "!\n^3Melee damage: x" + (6 * self.ethereal_razor_level) + "!\n^1Melee cleaves nearby zombies and heals you!");
 }
 
 process_dam_a_nade_purchase()
@@ -3495,9 +3820,17 @@ process_bandolier_bandit_purchase()
             if(self bandolier_skip_weapon(w))
                 continue;
 
+            cur_stock = self getweaponammostock(w);
+            nat_max = weaponmaxammo(w);
+            if(isDefined(nat_max) && nat_max > 0 && !is_true(level.bandolier_true_max_probed[w]))
+            {
+                self bandolier_probe_true_max(w, cur_stock, nat_max);
+                cur_stock = self getweaponammostock(w);
+            }
+
             stash_max = self bandolier_get_stash_max(w);
             self.bandolier_stash[w] = stash_max;
-            self.bandolier_prev_stock[w] = self getweaponammostock(w);
+            self.bandolier_prev_stock[w] = cur_stock;
         }
     }
 
@@ -3527,6 +3860,195 @@ process_nitrogen_cooled_purchase()
     self thread nitrogen_cooled_think();
 }
 
+bandolier_probe_true_max(w, cur_stock, native_max)
+{
+    if(!isDefined(level.bandolier_true_max_probed))
+        level.bandolier_true_max_probed = [];
+    if(!isDefined(level.bandolier_overcap_ok))
+        level.bandolier_overcap_ok = [];
+    if(!isDefined(level.weapon_true_max_stock))
+        level.weapon_true_max_stock = [];
+
+    if(is_true(level.bandolier_true_max_probed[w]))
+        return;
+
+    if(!isDefined(native_max) || native_max <= 0)
+        return;
+
+    level.bandolier_true_max_probed[w] = true;
+
+    dw = weapondualwieldweaponname(w);
+    has_dw = (isDefined(dw) && dw != "none" && dw != "" && dw != w);
+    c_clip = self getweaponammoclip(w);
+    lh_clip = has_dw ? self getweaponammoclip(dw) : 0;
+
+    if(cur_stock <= native_max)
+    {
+        self GiveMaxAmmo(w);
+        probed_max = self GetWeaponAmmoStock(w);
+        if(probed_max > native_max)
+        {
+            if(!isDefined(level.weapon_true_max_stock[w]) || probed_max > level.weapon_true_max_stock[w])
+                level.weapon_true_max_stock[w] = probed_max;
+            self SetWeaponAmmoStock(w, probed_max);
+            if(self GetWeaponAmmoStock(w) >= probed_max)
+                level.bandolier_overcap_ok[w] = true;
+            else
+                level.bandolier_overcap_ok[w] = false;
+        }
+        if(self GetWeaponAmmoStock(w) != cur_stock)
+            self SetWeaponAmmoStock(w, cur_stock);
+    }
+    else
+    {
+        self SetWeaponAmmoStock(w, cur_stock);
+        after_set = self GetWeaponAmmoStock(w);
+
+        if(after_set >= cur_stock)
+        {
+            level.bandolier_overcap_ok[w] = true;
+            self GiveMaxAmmo(w);
+            probed_max = self GetWeaponAmmoStock(w);
+            if(probed_max > cur_stock && (!isDefined(level.weapon_true_max_stock[w]) || probed_max > level.weapon_true_max_stock[w]))
+                level.weapon_true_max_stock[w] = probed_max;
+            if(self GetWeaponAmmoStock(w) != cur_stock)
+                self SetWeaponAmmoStock(w, cur_stock);
+        }
+        else
+        {
+            level.bandolier_overcap_ok[w] = false;
+            self GiveMaxAmmo(w);
+            if(self GetWeaponAmmoStock(w) < cur_stock)
+                self GiveStartAmmo(w);
+            probed_max = self GetWeaponAmmoStock(w);
+            if(probed_max > cur_stock && (!isDefined(level.weapon_true_max_stock[w]) || probed_max > level.weapon_true_max_stock[w]))
+                level.weapon_true_max_stock[w] = probed_max;
+        }
+    }
+
+    if(isDefined(c_clip))
+        self setweaponammoclip(w, c_clip);
+    if(has_dw && isDefined(lh_clip))
+        self setweaponammoclip(dw, lh_clip);
+}
+
+bandolier_try_add_stock(w, amount, effective_max, native_max)
+{
+    if(!isDefined(level.bandolier_overcap_ok))
+        level.bandolier_overcap_ok = [];
+
+    stock_before = self GetWeaponAmmoStock(w);
+    missing = effective_max - stock_before;
+    if(missing <= 0 || amount <= 0)
+        return 0;
+
+    if(stock_before < native_max || is_true(level.bandolier_overcap_ok[w]))
+    {
+        target = stock_before + amount;
+        if(target > effective_max)
+            target = effective_max;
+
+        self SetWeaponAmmoStock(w, target);
+        stock_after = self GetWeaponAmmoStock(w);
+        added = stock_after - stock_before;
+
+        if(stock_before >= native_max && stock_after < stock_before)
+        {
+            level.bandolier_overcap_ok[w] = false;
+            dw = weapondualwieldweaponname(w);
+            has_dw = (isDefined(dw) && dw != "none" && dw != "" && dw != w);
+            c_clip = self getweaponammoclip(w);
+            lh_clip = has_dw ? self getweaponammoclip(dw) : 0;
+
+            self GiveMaxAmmo(w);
+            if(self GetWeaponAmmoStock(w) < stock_before)
+                self GiveStartAmmo(w);
+            if(isDefined(c_clip))
+                self setweaponammoclip(w, c_clip);
+            if(has_dw && isDefined(lh_clip))
+                self setweaponammoclip(dw, lh_clip);
+
+            stock_after = self GetWeaponAmmoStock(w);
+            added = stock_after - stock_before;
+            if(added > amount)
+                added = amount;
+        }
+        if(added < 0)
+            added = 0;
+        return added;
+    }
+
+    dw = weapondualwieldweaponname(w);
+    has_dw = (isDefined(dw) && dw != "none" && dw != "" && dw != w);
+    max_overshoot = weaponclipsize(w);
+    if(!isDefined(max_overshoot) || max_overshoot < 1)
+        max_overshoot = 1;
+    if(has_dw)
+    {
+        lh_clip_sz = weaponclipsize(dw);
+        if(isDefined(lh_clip_sz) && lh_clip_sz > 0)
+            max_overshoot += lh_clip_sz;
+    }
+
+    if(missing <= (amount + max_overshoot))
+    {
+        c_clip = self getweaponammoclip(w);
+        lh_clip = has_dw ? self getweaponammoclip(dw) : 0;
+
+        if(!isDefined(level.bandolier_overcap_ok[w]))
+        {
+            target = stock_before + amount;
+            if(target > effective_max)
+                target = effective_max;
+
+            self SetWeaponAmmoStock(w, target);
+            stock_after = self GetWeaponAmmoStock(w);
+            if(stock_after > stock_before)
+            {
+                level.bandolier_overcap_ok[w] = true;
+                return stock_after - stock_before;
+            }
+            level.bandolier_overcap_ok[w] = false;
+        }
+
+        self GiveMaxAmmo(w);
+        if(self GetWeaponAmmoStock(w) < stock_before)
+            self GiveStartAmmo(w);
+        if(isDefined(c_clip))
+            self setweaponammoclip(w, c_clip);
+        if(has_dw && isDefined(lh_clip))
+            self setweaponammoclip(dw, lh_clip);
+
+        stock_after = self GetWeaponAmmoStock(w);
+        if(stock_after > effective_max)
+        {
+            if(!isDefined(level.weapon_true_max_stock))
+                level.weapon_true_max_stock = [];
+            level.weapon_true_max_stock[w] = stock_after;
+        }
+        else if(stock_after <= native_max && effective_max > native_max)
+        {
+            if(isDefined(level.weapon_true_max_stock))
+                level.weapon_true_max_stock[w] = native_max;
+        }
+        added = stock_after - stock_before;
+        if(added < 0)
+            added = 0;
+        if(added > amount)
+        {
+            if(!isDefined(self.bandolier_debt))
+                self.bandolier_debt = [];
+            if(!isDefined(self.bandolier_debt[w]))
+                self.bandolier_debt[w] = 0;
+            self.bandolier_debt[w] += (added - amount);
+            added = amount;
+        }
+        return added;
+    }
+
+    return 0;
+}
+
 bandolier_bandit_think()
 {
     self endon("disconnect");
@@ -3535,6 +4057,7 @@ bandolier_bandit_think()
     self endon("bandolier_bandit_think_singleton");
 
     self thread bandolier_bandit_max_ammo_watcher();
+    self thread bandolier_ammo_regen_watcher();
 
     if(!isDefined(self.bandolier_stash))
         self.bandolier_stash = [];
@@ -3542,6 +4065,9 @@ bandolier_bandit_think()
         self.bandolier_prev_stock = [];
 
     self bandolier_hud_create();
+
+    if(!isDefined(self.bandolier_prev_stash_max))
+        self.bandolier_prev_stash_max = [];
 
     while(is_true(self.has_bandolier_bandit))
     {
@@ -3554,7 +4080,6 @@ bandolier_bandit_think()
             weapons = self getweaponslist(1);
             cur_active_weap = self getCurrentWeapon();
 
-            // Purge tracking for weapons no longer in inventory
             cached_keys = getarraykeys(self.bandolier_prev_stock);
             if(isDefined(cached_keys))
             {
@@ -3564,6 +4089,9 @@ bandolier_bandit_think()
                     {
                         self.bandolier_prev_stock[saved_w] = undefined;
                         self.bandolier_stash[saved_w] = undefined;
+                        self.bandolier_prev_stash_max[saved_w] = undefined;
+                        if(isDefined(self.bandolier_debt))
+                            self.bandolier_debt[saved_w] = undefined;
                     }
                 }
             }
@@ -3575,40 +4103,84 @@ bandolier_bandit_think()
                     if(self bandolier_skip_weapon(w))
                         continue;
 
+                    cur_stock = self getweaponammostock(w);
+                    native_max = weaponmaxammo(w);
+                    if(isDefined(native_max) && native_max > 0 && !is_true(level.bandolier_true_max_probed[w]))
+                    {
+                        self bandolier_probe_true_max(w, cur_stock, native_max);
+                        cur_stock = self getweaponammostock(w);
+                    }
+
                     stash_max = self bandolier_get_stash_max(w);
                     if(stash_max <= 0)
                         continue;
 
                     if(!isDefined(self.bandolier_stash[w]))
                         self.bandolier_stash[w] = stash_max;
+                    else if(isDefined(self.bandolier_prev_stash_max[w]) && stash_max > self.bandolier_prev_stash_max[w])
+                    {
+                        delta_stash = stash_max - self.bandolier_prev_stash_max[w];
+                        if(isDefined(self.bandolier_debt) && isDefined(self.bandolier_debt[w]) && self.bandolier_debt[w] > 0)
+                        {
+                            if(delta_stash >= self.bandolier_debt[w])
+                            {
+                                delta_stash -= self.bandolier_debt[w];
+                                self.bandolier_debt[w] = 0;
+                            }
+                            else
+                            {
+                                self.bandolier_debt[w] -= delta_stash;
+                                delta_stash = 0;
+                            }
+                        }
+                        self.bandolier_stash[w] += delta_stash;
+                        if(self.bandolier_stash[w] > stash_max)
+                            self.bandolier_stash[w] = stash_max;
+                    }
+                    self.bandolier_prev_stash_max[w] = stash_max;
 
-                    cur_stock = self getweaponammostock(w);
                     prev_stock = self.bandolier_prev_stock[w];
+                    effective_max = self bandolier_get_vanilla_stock(w);
+                    if(!isDefined(native_max) || native_max <= 0)
+                        native_max = effective_max;
 
                     if(!isDefined(prev_stock))
                     {
                         self.bandolier_stash[w] = stash_max;
                         self.bandolier_prev_stock[w] = cur_stock;
                     }
-                    else if(cur_stock > prev_stock && (self GetFractionMaxAmmo(w) >= 0.999 || cur_stock >= self bandolier_get_vanilla_stock(w)))
+                    else if((cur_stock - prev_stock) >= 2 && (cur_stock >= effective_max || (native_max > 0 && cur_stock >= native_max && effective_max <= native_max) || (native_max <= 0 && self GetFractionMaxAmmo(w) >= 0.999)))
                     {
-                        self.bandolier_stash[w] = stash_max;
+                        refill_stash = stash_max;
+                        if(isDefined(self.bandolier_debt) && isDefined(self.bandolier_debt[w]) && self.bandolier_debt[w] > 0)
+                        {
+                            if(refill_stash >= self.bandolier_debt[w])
+                            {
+                                refill_stash -= self.bandolier_debt[w];
+                                self.bandolier_debt[w] = 0;
+                            }
+                            else
+                            {
+                                self.bandolier_debt[w] -= refill_stash;
+                                refill_stash = 0;
+                            }
+                        }
+                        self.bandolier_stash[w] = refill_stash;
                     }
 
-                    if(self.bandolier_stash[w] > 0 && self GetFractionMaxAmmo(w) < 1.0)
+                    if(effective_max > 0)
+                        can_refill_stock = (cur_stock < effective_max);
+                    else
+                        can_refill_stock = (self GetFractionMaxAmmo(w) < 1.0);
+                    if(self.bandolier_stash[w] > 0 && can_refill_stock)
                     {
-                        stock_before = self GetWeaponAmmoStock(w);
-                        amount = self.bandolier_stash[w];
-                        self SetWeaponAmmoStock(w, stock_before + amount);
-                        stock_after = self GetWeaponAmmoStock(w);
-                        added = stock_after - stock_before;
-
+                        added = self bandolier_try_add_stock(w, self.bandolier_stash[w], effective_max, native_max);
                         if(added > 0)
                         {
                             self.bandolier_stash[w] -= added;
                             if(self.bandolier_stash[w] < 0)
                                 self.bandolier_stash[w] = 0;
-                            cur_stock = stock_after;
+                            cur_stock = self GetWeaponAmmoStock(w);
                         }
                     }
 
@@ -3661,6 +4233,19 @@ bandolier_bandit_max_ammo_watcher()
                     }
 
                     stash_max = self bandolier_get_stash_max(w);
+                    if(isDefined(self.bandolier_debt) && isDefined(self.bandolier_debt[w]) && self.bandolier_debt[w] > 0)
+                    {
+                        if(stash_max >= self.bandolier_debt[w])
+                        {
+                            stash_max -= self.bandolier_debt[w];
+                            self.bandolier_debt[w] = 0;
+                        }
+                        else
+                        {
+                            self.bandolier_debt[w] -= stash_max;
+                            stash_max = 0;
+                        }
+                    }
                     self.bandolier_stash[w] = stash_max;
 
                     self.bandolier_prev_stock[w] = stock_refilled;
@@ -3669,6 +4254,126 @@ bandolier_bandit_max_ammo_watcher()
             cur_active_weap = self getCurrentWeapon();
             self bandolier_hud_update(cur_active_weap);
         }
+    }
+}
+
+bandolier_has_ammo_regen()
+{
+    if(!isDefined(self.perkarray))
+        return false;
+
+    for(i = 0; i < self.perkarray.size; i++)
+    {
+        if(isDefined(self.perkarray[i]) && isDefined(self.perkarray[i].name) && self.perkarray[i].name == "Ammo_Regen")
+            return true;
+    }
+    return false;
+}
+
+bandolier_regen_stash_tick(w, stash_max)
+{
+    if(!isDefined(self.bandolier_stash))
+        self.bandolier_stash = [];
+    if(!isDefined(self.bandolier_stash[w]))
+        self.bandolier_stash[w] = 0;
+
+    if(isDefined(self.bandolier_debt) && isDefined(self.bandolier_debt[w]) && self.bandolier_debt[w] > 0)
+    {
+        self.bandolier_debt[w] -= 1;
+        if(self.bandolier_debt[w] < 0)
+            self.bandolier_debt[w] = 0;
+    }
+    else if(self.bandolier_stash[w] < stash_max)
+    {
+        self.bandolier_stash[w] += 1;
+        if(self.bandolier_stash[w] > stash_max)
+            self.bandolier_stash[w] = stash_max;
+        self bandolier_hud_update(self getCurrentWeapon());
+    }
+}
+
+bandolier_ammo_regen_watcher()
+{
+    self endon("disconnect");
+    self endon("death");
+    self notify("bandolier_ammo_regen_watcher_singleton");
+    self endon("bandolier_ammo_regen_watcher_singleton");
+
+    stuck_armed = [];
+
+    while(is_true(self.has_bandolier_bandit))
+    {
+        if(!self bandolier_has_ammo_regen())
+        {
+            wait 0.5;
+            continue;
+        }
+
+        if(isDefined(self.bandolier_bandit_level) && self.bandolier_bandit_level > 0 && isAlive(self) && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(self.afterlife) && !isDefined(self.e_whos_who_corpse))
+        {
+            weapons = self getweaponslist(1);
+            if(isDefined(weapons))
+            {
+                foreach(w in weapons)
+                {
+                    if(!is_true(self.has_bandolier_bandit) || !self bandolier_has_ammo_regen())
+                        break;
+
+                    if(self bandolier_skip_weapon(w))
+                    {
+                        wait 0.1;
+                        continue;
+                    }
+
+                    cur_stock = self getweaponammostock(w);
+                    native_max = weaponmaxammo(w);
+                    if(isDefined(native_max) && native_max > 0 && !is_true(level.bandolier_true_max_probed[w]))
+                    {
+                        self bandolier_probe_true_max(w, cur_stock, native_max);
+                        cur_stock = self getweaponammostock(w);
+                    }
+
+                    effective_max = self bandolier_get_vanilla_stock(w);
+                    if(!isDefined(native_max) || native_max <= 0)
+                        native_max = effective_max;
+
+                    stash_max = self bandolier_get_stash_max(w);
+                    if(stash_max <= 0)
+                    {
+                        wait 0.1;
+                        continue;
+                    }
+
+                    // If external Ammo_Regen stalls at native_max (GetFractionMaxAmmo == 1) on an overcap weapon,
+                    // wait one full regen cycle before nudging +1 to native_max + 1 so external regen resumes naturally
+                    if(effective_max > native_max && is_true(level.bandolier_overcap_ok[w]) && cur_stock >= native_max && cur_stock < effective_max && self GetFractionMaxAmmo(w) == 1)
+                    {
+                        if(is_true(stuck_armed[w]))
+                        {
+                            self SetWeaponAmmoStock(w, cur_stock + 1);
+                            if(isDefined(self.bandolier_prev_stock))
+                                self.bandolier_prev_stock[w] = self GetWeaponAmmoStock(w);
+                            stuck_armed[w] = false;
+                        }
+                        else
+                        {
+                            stuck_armed[w] = true;
+                        }
+                    }
+                    else
+                    {
+                        stuck_armed[w] = false;
+                        if((effective_max > 0 && cur_stock >= effective_max) || (effective_max <= 0 && self GetFractionMaxAmmo(w) >= 1.0))
+                        {
+                            self bandolier_regen_stash_tick(w, stash_max);
+                        }
+                    }
+
+                    wait 0.1;
+                }
+            }
+        }
+        wait 1.0;
     }
 }
 
@@ -3802,6 +4507,10 @@ whos_who_laststand()
     self endon("disconnect");
 
     self.whos_who_active = true;
+    cur_ext = self capture_external_custom_perks();
+    if(cur_ext.size == 0 && isDefined(self.saved_ext_custom_perks) && self.saved_ext_custom_perks.size > 0)
+        cur_ext = self.saved_ext_custom_perks;
+    self.whos_who_saved_ext_custom_perks = cur_ext;
     self maps\mp\zombies\_zm_laststand::increment_downed_stat();
     self.whos_who_finishing = false;
     self.health = self.maxhealth;
@@ -3813,6 +4522,13 @@ whos_who_laststand()
     self enableinvulnerability();
     self freezecontrols(true);
     wait 0.9;
+
+    if(self is_player_out_of_bounds(undefined))
+    {
+        safe = self get_safe_respawn_point();
+        self setorigin(safe.origin);
+        self setplayerangles(safe.angles);
+    }
 
     playsoundatposition("evt_ww_disappear", self.origin);
     playfx(level._effect["chugabud_revive_fx"], self.origin);
@@ -3832,7 +4548,7 @@ whos_who_laststand()
     // fresh clone on every fall while the player is in shadow mode
     self whos_who_remove_perk();
 
-    spawnpoint = maps\mp\zombies\_zm_chugabud::chugabud_get_spawnpoint();
+    spawnpoint = self get_safe_whos_who_shadow_spawnpoint();
     self setorigin(spawnpoint.origin);
     self setplayerangles(spawnpoint.angles);
     playsoundatposition("evt_ww_appear", spawnpoint.origin);
@@ -3845,12 +4561,15 @@ whos_who_laststand()
     self freezecontrols(false);
     wait 1;
     self disableinvulnerability();
+    if(isDefined(self.whos_who_saved_ext_custom_perks) && self.whos_who_saved_ext_custom_perks.size > 0)
+        self thread restore_external_custom_perks(self.whos_who_saved_ext_custom_perks);
 
-    // solo: re-arm quick revive so falling again in shadow mode self-revives
+    // solo: re-arm quick revive so falling again in shadow mode self-revives cleanly
     saved_lives = self.lives;
+    self.whos_who_saved_lives = saved_lives;
     if(getdvar("mapname") == "zm_prison" && !isDefined(self.motd_saved_afterlife_lives))
         self.motd_saved_afterlife_lives = (isDefined(self.lives) && self.lives > 0) ? self.lives : 1;
-    if(flag("solo_game") && self hasPerk("specialty_quickrevive"))
+    if(self is_solo_lobby() && self hasPerk("specialty_quickrevive") && getdvar("mapname") != "zm_prison")
         self.lives = 1;
 
     ww_time = 45.0;
@@ -3907,6 +4626,12 @@ whos_who_finish(corpse, was_revived, saved_lives)
         self.is_purchasing = false;
         self.machine_is_in_use = false;
 
+        if(isDefined(self.whos_who_saved_ext_custom_perks) && self.whos_who_saved_ext_custom_perks.size > 0)
+        {
+            self thread restore_external_custom_perks(self.whos_who_saved_ext_custom_perks);
+            self.whos_who_saved_ext_custom_perks = undefined;
+        }
+
         if(is_true(self.has_muscle_milk))
         {
             if(getdvar("mapname") == "zm_prison" && !self hasPerk("specialty_quickrevive"))
@@ -3925,6 +4650,12 @@ whos_who_finish(corpse, was_revived, saved_lives)
     {
         corpse_origin = corpse.origin;
         corpse_angles = corpse.angles;
+        if(!maps\mp\zombies\_zm_utility::check_point_in_enabled_zone(corpse_origin, 1, getentarray("player_volume", "script_noteworthy")))
+        {
+            safe = self get_safe_respawn_point();
+            corpse_origin = safe.origin;
+            corpse_angles = safe.angles;
+        }
 
         self whos_who_corpse_cleanup(corpse, false);
         self whos_who_remove_perk();
@@ -3932,17 +4663,14 @@ whos_who_finish(corpse, was_revived, saved_lives)
         self.whos_who_active = false;
         self.can_buy_whos_who = true;
         self.fighters_fizz_saved_has_whos_who = false;
-        self.whos_who_finishing = false;
         self.e_whos_who_corpse = undefined;
 
-        // Teleport back to original downed spot
         self setorigin(corpse_origin);
         self setplayerangles(corpse_angles);
 
-        // 1. Fighter's Fizz Priority
         if(is_true(self.has_fighters_fizz))
         {
-            self.fighters_fizz_from_whos_who = true;
+            self.whos_who_finishing = true;
             cur_primaries = self getweaponslistprimaries();
             if(isDefined(cur_primaries) && cur_primaries.size > 0)
                 self.fighters_fizz_saved_weapons = cur_primaries;
@@ -3951,19 +4679,9 @@ whos_who_finish(corpse, was_revived, saved_lives)
                 self.fighters_fizz_saved_active_weapon = cur_w;
 
             self.fighters_fizz_active = true;
-            if(getdvar("mapname") == "zm_prison")
-            {
-                self.motd_saved_afterlife_lives = isDefined(saved_lives) ? saved_lives : (isDefined(self.lives) ? self.lives : 1);
-                self.fighters_fizz_saved_lives = self.motd_saved_afterlife_lives;
-                self.lives = 0;
-                self.waiting_to_revive = 1;
-            }
-            else if(self hasPerk("specialty_quickrevive"))
-            {
-                self.fighters_fizz_had_quickrevive = true;
-                self.fighters_fizz_saved_lives = isDefined(saved_lives) ? saved_lives : (isDefined(self.lives) ? self.lives : 1);
-                self.lives = 0;
-            }
+            self fighters_fizz_prepare_lives(saved_lives);
+            if(!isDefined(self.fighters_fizz_coop_snapshot))
+                self.fighters_fizz_coop_snapshot = self capture_tombstone_snapshot(true);
 
             self allowstand(false);
             self allowcrouch(false);
@@ -3974,16 +4692,37 @@ whos_who_finish(corpse, was_revived, saved_lives)
             self thread maps\mp\zombies\_zm_laststand::playerlaststand(undefined, undefined, 1000, "MOD_SUICIDE", "none", (1,0,0), "none", 0, 0);
             self thread fighters_fizz_active_laststand();
         }
-        // 2. Solo Quick Revive Priority (without Fighter's Fizz)
-        else if((flag("solo_game") || getplayers().size <= 1) && (self hasPerk("specialty_quickrevive") || (isDefined(saved_lives) && saved_lives > 0)) && getdvar("mapname") != "zm_prison")
+        else if(self is_solo_lobby() && is_true(self.has_tombstone))
         {
+            self thread tombstone_solo_finish_after_shadow_down(saved_lives, corpse_origin);
+        }
+        else if(self is_solo_lobby() && ((getdvar("mapname") != "zm_prison" && (self hasPerk("specialty_quickrevive") || (isDefined(saved_lives) && saved_lives > 0))) || (getdvar("mapname") == "zm_prison" && self hasPerk("specialty_quickrevive"))))
+        {
+            self.whos_who_finishing = false;
+            self.had_quickrevive = false;
             if(self hasPerk("specialty_quickrevive"))
             {
                 self unsetperk("specialty_quickrevive");
                 self.num_perks--;
                 self maps\mp\zombies\_zm_perks::set_perk_clientfield("specialty_quickrevive", 0);
             }
-            self.lives = max(0, (isDefined(saved_lives) ? saved_lives : 1) - 1);
+            if(getdvar("mapname") == "zm_prison")
+            {
+                if(isDefined(self.motd_saved_afterlife_lives))
+                {
+                    self.lives = self.motd_saved_afterlife_lives;
+                    self.motd_saved_afterlife_lives = undefined;
+                }
+                else if(isDefined(saved_lives))
+                {
+                    self.lives = saved_lives;
+                }
+                self setclientfieldtoplayer("player_lives", self.lives);
+            }
+            else
+            {
+                self.lives = max(0, (isDefined(saved_lives) ? saved_lives : 1) - 1);
+            }
             playsoundatposition("evt_ww_appear", corpse_origin);
             playfx(level._effect["chugabud_revive_fx"], corpse_origin);
             self iprintlnbold("^3Who's Who expired! Solo Quick Revive activated!");
@@ -3993,12 +4732,21 @@ whos_who_finish(corpse, was_revived, saved_lives)
             self allowcrouch(true);
             self allowprone(true);
             self setstance("stand");
-            expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
-            self setmovespeedscale(expected_scale);
+            if(!isDefined(self.tactiquilla_active_speed_scale))
+            {
+                expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
+                self setmovespeedscale(expected_scale);
+            }
+            if(isDefined(self.whos_who_saved_ext_custom_perks) && self.whos_who_saved_ext_custom_perks.size > 0)
+            {
+                self thread restore_external_custom_perks(self.whos_who_saved_ext_custom_perks);
+                self.whos_who_saved_ext_custom_perks = undefined;
+            }
         }
-        // 3. Bleedout / death / afterlife
         else
         {
+            self.whos_who_finishing = false;
+            self.whos_who_saved_ext_custom_perks = undefined;
             if(getdvar("mapname") == "zm_prison")
             {
                 prison_lives = isDefined(saved_lives) ? saved_lives : (isDefined(self.lives) ? self.lives : 0);
@@ -4016,6 +4764,8 @@ whos_who_finish(corpse, was_revived, saved_lives)
                     return;
                 }
             }
+            if(!self is_solo_lobby())
+                self.tombstone_coop_pending_stash = self capture_tombstone_snapshot(true);
             self dodamage(self.health + 1000, self.origin);
         }
     }
@@ -4057,14 +4807,18 @@ whos_who_cleanup_on_shadow_down(corpse, saved_lives)
     if(!isDefined(self.e_whos_who_corpse))
         return;
 
-    // the player fell again in shadow mode: teleport back to original downed spot
     corpse_origin = corpse.origin;
     corpse_angles = corpse.angles;
+    if(!maps\mp\zombies\_zm_utility::check_point_in_enabled_zone(corpse_origin, 1, getentarray("player_volume", "script_noteworthy")))
+    {
+        safe = self get_safe_respawn_point();
+        corpse_origin = safe.origin;
+        corpse_angles = safe.angles;
+    }
     self setorigin(corpse_origin);
     self setplayerangles(corpse_angles);
 
     self.whos_who_active = false;
-    self.whos_who_finishing = false;
     self.e_whos_who_corpse = undefined;
     self whos_who_remove_perk();
     self.has_whos_who = false;
@@ -4073,10 +4827,9 @@ whos_who_cleanup_on_shadow_down(corpse, saved_lives)
     self notify("whos_who_ended");
     self thread whos_who_corpse_cleanup(corpse, false);
 
-    // 1. Fighter's Fizz Priority
     if(is_true(self.has_fighters_fizz))
     {
-        self.fighters_fizz_from_whos_who = true;
+        self.whos_who_finishing = true;
         cur_primaries = self getweaponslistprimaries();
         if(isDefined(cur_primaries) && cur_primaries.size > 0)
             self.fighters_fizz_saved_weapons = cur_primaries;
@@ -4085,19 +4838,9 @@ whos_who_cleanup_on_shadow_down(corpse, saved_lives)
             self.fighters_fizz_saved_active_weapon = cur_w;
 
         self.fighters_fizz_active = true;
-        if(getdvar("mapname") == "zm_prison")
-        {
-            self.motd_saved_afterlife_lives = isDefined(saved_lives) ? saved_lives : (isDefined(self.lives) ? self.lives : 1);
-            self.fighters_fizz_saved_lives = self.motd_saved_afterlife_lives;
-            self.lives = 0;
-            self.waiting_to_revive = 1;
-        }
-        else if(self hasPerk("specialty_quickrevive") && !is_true(self.fighters_fizz_had_quickrevive))
-        {
-            self.fighters_fizz_had_quickrevive = true;
-            self.fighters_fizz_saved_lives = isDefined(saved_lives) ? saved_lives : (isDefined(self.lives) ? self.lives : 1);
-            self.lives = 0;
-        }
+        self fighters_fizz_prepare_lives(saved_lives);
+        if(!isDefined(self.fighters_fizz_coop_snapshot))
+            self.fighters_fizz_coop_snapshot = self capture_tombstone_snapshot(true);
         self allowstand(false);
         self allowcrouch(false);
         self allowprone(true);
@@ -4110,16 +4853,37 @@ whos_who_cleanup_on_shadow_down(corpse, saved_lives)
         }
         self thread fighters_fizz_active_laststand();
     }
-    // 2. Solo Quick Revive Priority (without Fighter's Fizz)
-    else if((flag("solo_game") || getplayers().size <= 1) && (self hasPerk("specialty_quickrevive") || (isDefined(saved_lives) && saved_lives > 0)) && getdvar("mapname") != "zm_prison")
+    else if(self is_solo_lobby() && is_true(self.has_tombstone))
     {
+        self thread tombstone_solo_finish_after_shadow_down(saved_lives, corpse_origin);
+    }
+    else if(self is_solo_lobby() && ((getdvar("mapname") != "zm_prison" && (self hasPerk("specialty_quickrevive") || (isDefined(saved_lives) && saved_lives > 0))) || (getdvar("mapname") == "zm_prison" && self hasPerk("specialty_quickrevive"))))
+    {
+        self.whos_who_finishing = false;
+        self.had_quickrevive = false;
         if(self hasPerk("specialty_quickrevive"))
         {
             self unsetperk("specialty_quickrevive");
             self.num_perks--;
             self maps\mp\zombies\_zm_perks::set_perk_clientfield("specialty_quickrevive", 0);
         }
-        self.lives = max(0, (isDefined(saved_lives) ? saved_lives : 1) - 1);
+        if(getdvar("mapname") == "zm_prison")
+        {
+            if(isDefined(self.motd_saved_afterlife_lives))
+            {
+                self.lives = self.motd_saved_afterlife_lives;
+                self.motd_saved_afterlife_lives = undefined;
+            }
+            else if(isDefined(saved_lives))
+            {
+                self.lives = saved_lives;
+            }
+            self setclientfieldtoplayer("player_lives", self.lives);
+        }
+        else
+        {
+            self.lives = max(0, (isDefined(saved_lives) ? saved_lives : 1) - 1);
+        }
         self maps\mp\zombies\_zm_laststand::auto_revive(self);
         playsoundatposition("evt_ww_appear", corpse_origin);
         playfx(level._effect["chugabud_revive_fx"], corpse_origin);
@@ -4129,10 +4893,17 @@ whos_who_cleanup_on_shadow_down(corpse, saved_lives)
         self allowcrouch(true);
         self allowprone(true);
         self setstance("stand");
-        expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
-        self setmovespeedscale(expected_scale);
+        if(!isDefined(self.tactiquilla_active_speed_scale))
+        {
+            expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
+            self setmovespeedscale(expected_scale);
+        }
+        if(isDefined(self.whos_who_saved_ext_custom_perks) && self.whos_who_saved_ext_custom_perks.size > 0)
+        {
+            self thread restore_external_custom_perks(self.whos_who_saved_ext_custom_perks);
+            self.whos_who_saved_ext_custom_perks = undefined;
+        }
     }
-    // 3. MotD Afterlife / Bleedout
     else if(getdvar("mapname") == "zm_prison")
     {
         prison_lives = isDefined(saved_lives) ? saved_lives : (isDefined(self.lives) ? self.lives : 0);
@@ -4362,17 +5133,33 @@ process_doubletap_1_purchase()
 
 process_vigor_rush_purchase()
 {
-    self process_perk_purchase("specialty_rof", self.vigor_rush_price, self.original_doubletap_machine_location, "zombie_perk_bottle_doubletap", self.has_vigor_rush);
+    self process_perk_purchase("specialty_rof", self.vigor_rush_price, self.original_doubletap_machine_location, "zombie_perk_bottle_doubletap");
     self.has_vigor_rush = true;
-    self.can_buy_vigor_rush = false;
+    if(!isDefined(self.vigor_rush_level))
+        self.vigor_rush_level = 0;
+    self.vigor_rush_level++;
+    self.vigor_rush_price = 3000 * (self.vigor_rush_level + 1);
     self.last_doubletap_purchase_time = GetTime();
 
-    self iprintln("^2Vigor Rush Acquired!\n^3Bullet weapons create small explosions when shooting zombies!");
+    dmg_mult = (self.vigor_rush_level <= 1) ? 1 : (2 * (self.vigor_rush_level - 1));
+    self iprintln("^2Vigor Rush Level " + self.vigor_rush_level + "!\n^3Bullet explosive damage: x" + dmg_mult + " (" + (150 * dmg_mult) + " splash & bonus)!");
 }
 
-// Winter's Wail (BO4 recreation): defensive frost blast triggered when the
-// player takes a hit while below full health; 3 charges, +1 every 60s,
-// fully refilled on round start and on Max Ammo
+process_crusaders_ale_purchase()
+{
+    self process_perk_purchase("specialty_rof", self.crusaders_price, self.original_doubletap_machine_location, "zombie_perk_bottle_doubletap");
+    self.has_crusaders_ale = true;
+    if(!isDefined(self.crusaders_level))
+        self.crusaders_level = 0;
+    self.crusaders_level++;
+    self.crusaders_price = 2000 * (self.crusaders_level + 1);
+    self.last_doubletap_purchase_time = GetTime();
+
+    pts_mult = 3 * self.crusaders_level;
+    dmg_mult = 3 + (2 * (self.crusaders_level - 1));
+    self iprintln("^2Crusaders Ale Level " + self.crusaders_level + "!\n^3Melee Points: x" + pts_mult + " | Knife Damage: x" + dmg_mult + "\n^1Kills have a chance to heal your shield and shield self-repairs between rounds!");
+}
+
 monitor_winters_wail()
 {
     self endon("disconnect");
@@ -4457,7 +5244,6 @@ winters_wail_blast()
     self.winters_wail_charges--;
     self thread winters_wail_cooldown();
 
-    // 3x layered VFX radial burst for exaggerated frost blast
     self thread play_winters_wail_blast_fx();
 
     earthquake(0.35, 0.8, self.origin, 1000);
@@ -4477,12 +5263,10 @@ winters_wail_blast()
 
 play_winters_wail_blast_fx()
 {
-    // Center burst
     playfx(level._effect["winters_wail"], self.origin);
     playfx(level._effect["powerup_grabbed_wave"], self.origin);
     playfx(level._effect["winters_wail_eyes"], self.origin + (0, 0, 30));
 
-    // Radial offsets to expand frost cloud 3x (+25% range)
     offsets = array(
         (50, 0, 10),
         (-50, 0, 10),
@@ -4501,7 +5285,6 @@ play_winters_wail_blast_fx()
     }
 }
 
-// runs on the zombie: frozen solid first, then thawing (slow), then normal
 winters_wail_emergency_invulnerability(duration)
 {
     self notify("winters_wail_invuln_started");
@@ -4527,7 +5310,6 @@ winters_wail_freeze()
     if(!isDefined(self.zombie_move_speed_original))
         self.zombie_move_speed_original = self.zombie_move_speed;
 
-    // phase 1: completely frozen solid and physically anchored in place
     self notify("stop_find_flesh");
     self notify("zombie_acquire_enemy");
     self.ignoreall = 1;
@@ -4540,7 +5322,6 @@ winters_wail_freeze()
 
     wait 3;
 
-    // phase 2: unfreeze and thaw, moving slowly
     self.is_frozen = false;
     if(isDefined(anchor))
     {
@@ -4554,7 +5335,6 @@ winters_wail_freeze()
     self thread maps\mp\zombies\_zm_ai_basic::find_flesh();
     wait 4;
 
-    // phase 3: back to normal speed
     if(isDefined(self.zombie_move_speed_original))
     {
         self set_zombie_run_cycle(self.zombie_move_speed_original);
@@ -4621,7 +5401,9 @@ perk_bought_check()
             self.last_speedcola_purchase_time = GetTime() - 1000;
             self.can_buy_pointcrusher = true;
             self.can_buy_speedcola = true;
-            if(!isDefined(self.cashback_level) || self.cashback_level < 2)
+            if(!is_true(self.has_tombstone))
+                self.can_buy_tombstone = true;
+            if(!isDefined(self.cashback_level) || self.cashback_level < 4)
                 self.can_buy_cashback = true;
             if(!isDefined(self.tactiquilla_level) || self.tactiquilla_level < 2)
                 self.can_buy_tactiquilla = true;
@@ -4653,6 +5435,7 @@ perk_bought_check()
             self.can_buy_winters_wail = true;
             self.can_buy_doubletap_1 = true;
             self.can_buy_vigor_rush = true;
+            self.can_buy_crusaders_ale = true;
         }
         
         n = 1;
@@ -4673,7 +5456,7 @@ monitor_perk_status()
     
     while(true)
     {
-        if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand() || is_true(self.fighters_fizz_active))
+        if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand() || is_true(self.fighters_fizz_active) || is_true(self.fighters_fizz_running) || is_true(self.fighters_fizz_restoring) || is_true(self.whos_who_finishing) || is_true(self.tombstone_solo_active))
         {
             wait 0.2;
             continue;
@@ -4734,6 +5517,8 @@ monitor_perk_status()
                     self.multi_juggernog_counter = 1;
                     self.jugger_price = self.starting_jugger_price;
                     self.has_vulture = false;
+                    self.vulture_level = 0;
+                    self.vulture_price = 3000;
                     self.can_buy_vulture = false;
                     self.can_buy_multi_jugger = false;
                     self.has_ethereal_razor = false;
@@ -4894,6 +5679,9 @@ monitor_perk_status()
                     self.speedcola_price = self.starting_speedcola_price;
                     self.can_buy_pointcrusher = false;
                     self.can_buy_speedcola = false;
+                    self.has_tombstone = false;
+                    self.tombstone_price = 2000;
+                    self.can_buy_tombstone = false;
                     self.has_cashback = false;
                     self.cashback_level = 0;
                     self.cashback_price = 3000;
@@ -4927,7 +5715,9 @@ monitor_perk_status()
                     self.original_speedcola_machine_location = self get_player_perk_machine_location("speedcola");
                 self.can_buy_pointcrusher = true;
                 self.can_buy_speedcola = true;
-                if(!isDefined(self.cashback_level) || self.cashback_level < 2)
+                if(!is_true(self.has_tombstone))
+                    self.can_buy_tombstone = true;
+                if(!isDefined(self.cashback_level) || self.cashback_level < 4)
                     self.can_buy_cashback = true;
                 if(!isDefined(self.tactiquilla_level) || self.tactiquilla_level < 2)
                     self.can_buy_tactiquilla = true;
@@ -5034,7 +5824,13 @@ monitor_perk_status()
                     self.doubletap_1_level = 0;
                     self.can_buy_doubletap_1 = false;
                     self.has_vigor_rush = false;
+                    self.vigor_rush_level = 0;
+                    self.vigor_rush_price = 3000;
                     self.can_buy_vigor_rush = false;
+                    self.has_crusaders_ale = false;
+                    self.crusaders_level = 0;
+                    self.crusaders_price = 2000;
+                    self.can_buy_crusaders_ale = false;
                     if(isDefined(level.default_weap_rate_mult))
                     {
                         self setclientdvar("perk_weapRateMultiplier", "" + level.default_weap_rate_mult);
@@ -5057,8 +5853,8 @@ monitor_perk_status()
                 self.can_buy_punchcola = true;
                 self.can_buy_winters_wail = true;
                 self.can_buy_doubletap_1 = true;
-                if(!is_true(self.has_vigor_rush))
-                    self.can_buy_vigor_rush = true;
+                self.can_buy_vigor_rush = true;
+                self.can_buy_crusaders_ale = true;
                 if(isDefined(self.doubletap_1_level) && self.doubletap_1_level > 0)
                 {
                     base_mult = 1.0;
@@ -5087,6 +5883,484 @@ player_has_custom_perk(perk)
         }
     }
     return false;
+}
+
+append_custom_zm_perks(perks)
+{
+    if(!isDefined(perks))
+        perks = [];
+    if(!isDefined(level._custom_perks))
+        return perks;
+    keys = getarraykeys(level._custom_perks);
+    if(!isDefined(keys))
+        return perks;
+    for(i = 0; i < keys.size; i++)
+    {
+        cp = keys[i];
+        if(!isDefined(cp) || cp == "specialty_finalstand" || !self hasPerk(cp))
+            continue;
+        already = false;
+        for(j = 0; j < perks.size; j++)
+        {
+            if(perks[j] == cp)
+            {
+                already = true;
+                break;
+            }
+        }
+        if(!already)
+            perks[perks.size] = cp;
+    }
+    return perks;
+}
+
+capture_external_custom_perks()
+{
+    list = [];
+    if(!isDefined(self.perkarray) || self.perkarray.size == 0)
+        return list;
+    for(i = 0; i < self.perkarray.size; i++)
+    {
+        elem = self.perkarray[i];
+        if(!isDefined(elem) || !isDefined(elem.name) || elem.name == "")
+            continue;
+        already = false;
+        for(j = 0; j < list.size; j++)
+        {
+            if(list[j] == elem.name)
+            {
+                already = true;
+                break;
+            }
+        }
+        if(!already)
+            list[list.size] = elem.name;
+    }
+    return list;
+}
+
+ext_custom_perk_drawshader(shader, x, y, width, height, color, alpha, sort)
+{
+    hud = newclienthudelem(self);
+    hud.elemtype = "icon";
+    hud.color = color;
+    hud.alpha = alpha;
+    hud.sort = sort;
+    hud.children = [];
+    hud.hidewheninmenu = 1;
+    hud setparent(level.uiparent);
+    hud setshader(shader, width, height);
+    hud.x = x;
+    hud.y = y;
+    return hud;
+}
+
+add_ext_perk_shader_pair(perk, x, y, front_shader, front_size, front_color, back_color)
+{
+    back = self ext_custom_perk_drawshader("specialty_marathon_zombies", x, y, 24, 24, back_color, 100, 0);
+    front = self ext_custom_perk_drawshader(front_shader, x, y, front_size, front_size, front_color, 100, 0);
+    front.name = perk;
+    back.name = perk;
+    self.perkarray[self.perkarray.size] = front;
+    self.perkarray[self.perkarray.size] = back;
+    if(!isDefined(self.num_perks))
+        self.num_perks = 0;
+    self.num_perks++;
+    pair = [];
+    pair[0] = front;
+    pair[1] = back;
+    return pair;
+}
+
+restore_external_custom_perks(perk_names)
+{
+    self endon("disconnect");
+    self endon("death");
+
+    if(!isDefined(perk_names) || perk_names.size == 0)
+        return;
+
+    // Wait a frame so external perk HUD counters settle after vanilla give_perk calls
+    wait 0.05;
+
+    if(!isDefined(self.perkarray))
+        self.perkarray = [];
+
+    vanilla_count = isDefined(self.perk_hud) ? self.perk_hud.size : self.num_perks;
+    if(!isDefined(vanilla_count))
+        vanilla_count = 0;
+
+    mapname = getdvar("mapname");
+    y = (mapname == "zm_buried" || mapname == "zm_tomb") ? 320 : 350;
+    self.perk_count = vanilla_count;
+
+    for(i = 0; i < perk_names.size; i++)
+    {
+        perk = perk_names[i];
+        if(!isDefined(perk) || perk == "" || self player_has_custom_perk(perk))
+            continue;
+
+        for(j = 0; j < self.perkarray.size; j++)
+        {
+            if(isDefined(self.perkarray[j]))
+                self.perkarray[j].x += 30;
+        }
+
+        x = -408 + (self.perk_count * 30);
+        self restore_single_external_custom_perk(perk, x, y);
+    }
+
+    self.perk_reminder = self.num_perks;
+}
+
+restore_single_external_custom_perk(perk, x, y)
+{
+    if(perk == "Downers_Delight")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "waypoint_revive", 23, (0, 1, 1), (0, 0, 0));
+        self.perk1front = pair[0];
+        self.perk1back = pair[1];
+        self thread ext_downers_delight_think();
+    }
+    else if(perk == "MULE")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "menu_mp_weapons_1911", 22, (0, 1, 0), (0, 0, 0));
+        self.perk2front = pair[0];
+        self.perk2back = pair[1];
+    }
+    else if(perk == "PHD_FLOPPER")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "hud_grenadeicon", 23, (1, 0, 1), (0, 0, 0));
+        self.perk3front = pair[0];
+        self.perk3back = pair[1];
+    }
+    else if(perk == "Victorious_Tortoise")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_2", 23, (1, 1, 1), (0, 200, 0));
+        self.perk4front = pair[0];
+        self.perk4back = pair[1];
+        self thread ext_victorious_tortoise_think();
+    }
+    else if(perk == "ELECTRIC_CHERRY")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_5", 23, (1, 1, 1), (0, 0, 200));
+        self.perk5front = pair[0];
+        self.perk5back = pair[1];
+        self thread ext_electric_cherry_think();
+    }
+    else if(perk == "THUNDER_WALL")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_5_ded", 23, (1, 1, 1), (0, 0, 0));
+        self.perk6front = pair[0];
+        self.perk6back = pair[1];
+        self thread ext_thunder_wall_think();
+    }
+    else if(perk == "Executioners_Edge")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_4_ded", 23, (1, 1, 1), (200, 0, 0));
+        self.perk7front = pair[0];
+        self.perk7back = pair[1];
+    }
+    else if(perk == "Ammo_Regen")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "menu_mp_lobby_icon_customgamemode", 23, (1, 1, 1), (0, 0, 0));
+        self.perk8front = pair[0];
+        self.perk8back = pair[1];
+        self thread ext_ammo_regen_think();
+        self thread ext_grenades_regen_think();
+    }
+    else if(perk == "Burn_Heart")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "faction_cdc", 23, (1, 1, 1), (200, 0, 0));
+        self.perk9front = pair[0];
+        self.perk9back = pair[1];
+        self.ignore_lava_damage = 1;
+    }
+    else if(perk == "Dying_Wish")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_5", 23, (1, 1, 1), (200, 0, 0));
+        self.perk10front = pair[0];
+        self.perk10back = pair[1];
+        self thread ext_dying_wish_think();
+    }
+    else if(perk == "WIDOWS_WINE")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_3", 23, (1, 1, 1), (0, 0, 0));
+        self.perk11front = pair[0];
+        self.perk11back = pair[1];
+    }
+    else if(perk == "Rampage")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "specialty_instakill_zombies", 23, (1, 1, 1), (0, 0, 0));
+        self.perk12front = pair[0];
+        self.perk12back = pair[1];
+        self thread ext_rampage_think();
+    }
+    else if(perk == "Bloodthirst")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_4", 23, (1, 1, 1), (0, 0, 0));
+        self.perk13front = pair[0];
+        self.perk13back = pair[1];
+    }
+    else if(perk == "Guarding_Strike")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_1", 23, (1, 1, 1), (0, 0, 0));
+        self.perk14front = pair[0];
+        self.perk14back = pair[1];
+        self thread ext_guarding_strike_think();
+    }
+    else if(perk == "Headshot_Mayhem")
+    {
+        pair = self add_ext_perk_shader_pair(perk, x, y, "killiconheadshot", 23, (1, 1, 1), (0, 0, 0));
+        self.perk15front = pair[0];
+        self.perk15back = pair[1];
+    }
+    else
+    {
+        self add_ext_perk_shader_pair(perk, x, y, "zombies_rank_1", 23, (1, 1, 1), (0, 0, 0));
+    }
+}
+
+ext_downers_delight_think()
+{
+    self endon("disconnect");
+    level endon("end_game");
+    self endon("stopcustomperk");
+    self notify("ext_downers_delight_singleton");
+    self endon("ext_downers_delight_singleton");
+
+    for(;;)
+    {
+        self waittill("player_downed");
+        if(!self player_has_custom_perk("Downers_Delight"))
+            break;
+        self playsound("zmb_phdflop_explo");
+        explosionfx = isDefined(level._effect["fx_default_explosion"]) ? level._effect["fx_default_explosion"] : level._effect["divetonuke_groundhit"];
+        if(isDefined(explosionfx))
+            playfx(explosionfx, self.origin, anglestoforward((0, 45, 55)));
+        RadiusDamage(self.origin, 150, 600, 400, self);
+        wait 0.1;
+    }
+}
+
+ext_victorious_tortoise_think()
+{
+    level endon("end_game");
+    self endon("disconnect");
+    self endon("stopcustomperk");
+    self notify("ext_victorious_tortoise_singleton");
+    self endon("ext_victorious_tortoise_singleton");
+
+    for(;;)
+    {
+        if(!self player_has_custom_perk("Victorious_Tortoise"))
+            break;
+        if(self getcurrentweapon() == "riotshield_zm")
+        {
+            self enableInvulnerability();
+            if(!isDefined(self.shielddamagetaken))
+                self.shielddamagetaken = 0;
+            self.shielddamagetaken += 100;
+            wait 0.9;
+        }
+        else
+        {
+            self disableInvulnerability();
+        }
+        wait 0.1;
+    }
+}
+
+ext_electric_cherry_think()
+{
+    level endon("end_game");
+    self endon("disconnect");
+    self endon("stopcustomperk");
+    self notify("ext_electric_cherry_singleton");
+    self endon("ext_electric_cherry_singleton");
+
+    for(;;)
+    {
+        self waittill("reload_start");
+        if(!self player_has_custom_perk("ELECTRIC_CHERRY"))
+            break;
+        if(isDefined(level._effect["poltergeist"]))
+            playfxontag(level._effect["poltergeist"], self, "J_SpineUpper");
+        self EnableInvulnerability();
+        RadiusDamage(self.origin, 120, 200, 100, self);
+        self DisableInvulnerability();
+        self playsound("zmb_turbine_explo");
+        wait 1;
+    }
+}
+
+ext_thunder_wall_think()
+{
+    level endon("end_game");
+    self endon("disconnect");
+    self endon("stopcustomperk");
+    self notify("ext_thunder_wall_singleton");
+    self endon("ext_thunder_wall_singleton");
+
+    for(;;)
+    {
+        if(!self player_has_custom_perk("THUNDER_WALL"))
+            break;
+        self.thunder_wall_on_cooldown = 0;
+        if(isDefined(self.perk6back)) self.perk6back.alpha = 1;
+        if(isDefined(self.perk6front)) self.perk6front.alpha = 1;
+        self waittill("thunder_wall_activation");
+        if(isDefined(self.perk6back)) self.perk6back.alpha = 0.3;
+        if(isDefined(self.perk6front)) self.perk6front.alpha = 0.4;
+        self.thunder_wall_on_cooldown = 1;
+        wait 180;
+    }
+}
+
+ext_ammo_regen_think()
+{
+    self endon("disconnect");
+    level endon("end_game");
+    self endon("stopcustomperk");
+    self notify("ext_ammo_regen_singleton");
+    self endon("ext_ammo_regen_singleton");
+
+    for(;;)
+    {
+        if(!self player_has_custom_perk("Ammo_Regen"))
+            break;
+        weapons = self GetWeaponsList();
+        foreach(weapon in weapons)
+        {
+            if(self GetFractionMaxAmmo(weapon) == 1)
+            {
+                wait 0.1;
+                continue;
+            }
+            if(weapon != "time_bomb_zm" && weapon != "frag_grenade_zm" && weapon != "cymbal_monkey_zm" && weapon != "time_bomb_detonator_zm")
+            {
+                stockcount = self GetWeaponAmmoStock(weapon);
+                self SetWeaponAmmoStock(weapon, stockcount + 1);
+            }
+            wait 0.1;
+        }
+        wait 1;
+    }
+}
+
+ext_grenades_regen_think()
+{
+    self endon("disconnect");
+    level endon("end_game");
+    self endon("stopcustomperk");
+    self notify("ext_grenades_regen_singleton");
+    self endon("ext_grenades_regen_singleton");
+
+    for(;;)
+    {
+        if(!self player_has_custom_perk("Ammo_Regen"))
+            break;
+        grenades = self get_player_lethal_grenade();
+        if(isDefined(grenades) && grenades != "" && self hasweapon(grenades))
+        {
+            grenade_count = self getweaponammoclip(grenades);
+            if(grenade_count < 4)
+                self setweaponammoclip(grenades, grenade_count + 1);
+        }
+        tactical_grenades = self get_player_tactical_grenade();
+        if(isDefined(tactical_grenades) && tactical_grenades != "" && self hasweapon(tactical_grenades))
+        {
+            tactical_grenade_count = self getweaponammoclip(tactical_grenades);
+            if(tactical_grenade_count < 3)
+                self setweaponammoclip(tactical_grenades, tactical_grenade_count + 1);
+        }
+        wait 60;
+    }
+}
+
+ext_dying_wish_think()
+{
+    level endon("end_game");
+    self endon("disconnect");
+    self endon("stopcustomperk");
+    self notify("ext_dying_wish_singleton");
+    self endon("ext_dying_wish_singleton");
+
+    if(!isDefined(self.dying_wish_uses))
+        self.dying_wish_uses = 0;
+
+    for(;;)
+    {
+        if(!self player_has_custom_perk("Dying_Wish"))
+            break;
+        self.dying_wish_on_cooldown = 0;
+        if(isDefined(self.perk10back)) self.perk10back.alpha = 1;
+        if(isDefined(self.perk10front)) self.perk10front.alpha = 1;
+        self waittill("dying_wish_charge");
+        if(isDefined(self.perk10back)) self.perk10back.alpha = 0.3;
+        if(isDefined(self.perk10front)) self.perk10front.alpha = 0.4;
+        self.dying_wish_uses++;
+        self.dying_wish_on_cooldown = 1;
+        wait 300;
+    }
+}
+
+ext_rampage_think()
+{
+    level endon("end_game");
+    self endon("disconnect");
+    self endon("stopcustomperk");
+    self notify("ext_rampage_singleton");
+    self endon("ext_rampage_singleton");
+
+    for(;;)
+    {
+        if(!self player_has_custom_perk("Rampage"))
+            break;
+        if(isDefined(self.perk12back)) self.perk12back.alpha = 0.3;
+        if(isDefined(self.perk12front)) self.perk12front.alpha = 0.4;
+        self.rampage = 0;
+        self.rampage_on_cooldown = 1;
+        wait 600;
+        self.rampage_on_cooldown = 0;
+        self waittill("rampage_activation");
+        self.rampage = 1;
+        self iprintln("^1Rampage Ability Activated");
+        if(isDefined(self.perk12back)) self.perk12back.alpha = 1;
+        if(isDefined(self.perk12front)) self.perk12front.alpha = 1;
+        wait 30;
+        self iprintln("^1Rampage Effect Finished");
+    }
+}
+
+ext_guarding_strike_think()
+{
+    level endon("end_game");
+    self endon("disconnect");
+    self endon("stopcustomperk");
+    self notify("ext_guarding_strike_singleton");
+    self endon("ext_guarding_strike_singleton");
+
+    for(;;)
+    {
+        if(!self player_has_custom_perk("Guarding_Strike"))
+            break;
+        if(isDefined(self.perk14back)) self.perk14back.alpha = 0.3;
+        if(isDefined(self.perk14front)) self.perk14front.alpha = 0.4;
+        self.GS_on = 0;
+        self.GS_on_cooldown = 1;
+        wait 600;
+        self.GS_on_cooldown = 0;
+        self waittill("GS_activation");
+        self iprintln("^2Guarding Strike Activated!");
+        self enableInvulnerability();
+        self.GS_on = 1;
+        if(isDefined(self.perk14back)) self.perk14back.alpha = 1;
+        if(isDefined(self.perk14front)) self.perk14front.alpha = 1;
+        wait 15;
+        self iprintln("^2Guarding Strike Shield Dissipated!");
+        self disableInvulnerability();
+    }
 }
 
 custom_get_player_weapon_limit(player)
@@ -5178,6 +6452,12 @@ enforce_mod_compatibility()
             level.zbarrier_zombie_tear_notetrack_override = ::repairman_tear_chunk_callback;
         }
 
+        if(!isDefined(level.player_out_of_playable_area_monitor_callback) || level.player_out_of_playable_area_monitor_callback != ::multi_perks_oob_monitor_callback)
+        {
+            level.original_player_oob_callback = level.player_out_of_playable_area_monitor_callback;
+            level.player_out_of_playable_area_monitor_callback = ::multi_perks_oob_monitor_callback;
+        }
+
         wait 0.2;
     }
 }
@@ -5193,11 +6473,11 @@ fighters_fizz_game_end_check()
             {
                 return false;
             }
-            if(is_true(p.fighters_fizz_active))
+            if(is_true(p.fighters_fizz_active) || is_true(p.tombstone_solo_active))
             {
                 return false;
             }
-            if(is_true(p.has_fighters_fizz) && p maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(p.whos_who_finishing))
+            if((is_true(p.has_fighters_fizz) || (p is_solo_lobby() && is_true(p.has_tombstone))) && p maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(p.whos_who_finishing))
             {
                 return false;
             }
@@ -5218,67 +6498,61 @@ multi_perks_actor_damage_wrapper( inflictor, attacker, damage, flags, meansofdea
 
     if(isDefined(attacker) && isPlayer(attacker))
     {
-        is_melee = false;
-        is_thrown_ballistic = false;
+        melee_kind = attacker classify_melee_damage(meansofdeath, weapon);
+        is_melee = (melee_kind == "melee");
+        is_thrown_ballistic = (melee_kind == "ballistic_blade");
 
-        if(meansofdeath == "MOD_MELEE")
-        {
-            is_melee = true;
-        }
-        else if(meansofdeath == "MOD_IMPACT" && isDefined(weapon) && issubstr(weapon, "knife_ballistic"))
-        {
-            is_thrown_ballistic = true;
-        }
-        else if(isDefined(weapon))
-        {
-            if(issubstr(weapon, "one_inch_punch") || issubstr(weapon, "knife") || issubstr(weapon, "knuckles") || issubstr(weapon, "spoon") || issubstr(weapon, "spork") || issubstr(weapon, "_melee"))
-            {
-                is_melee = true;
-            }
-            else if(issubstr(weapon, "staff_") && issubstr(weapon, "_upgraded") && isDefined(attacker.ismeleeing) && attacker ismeleeing())
-            {
-                is_melee = true;
-            }
-        }
-
-        // Muscle Milk: fires shockwave on melee hit
         if(is_melee && is_true(attacker.has_muscle_milk) && attacker hasPerk("specialty_quickrevive") && !attacker.muscle_milk_cooldown && !attacker.is_purchasing)
         {
             attacker thread muscle_milk_attack(self, vpoint);
         }
 
-        // Ethereal Razor:
-        // 1) Thrown ballistic knife blade: x5 damage per level, heal, but NO radius cleave
-        if(is_thrown_ballistic && is_true(attacker.has_ethereal_razor) && isDefined(attacker.ethereal_razor_level) && attacker.ethereal_razor_level > 0)
+        if((is_thrown_ballistic || is_melee) && !is_true(attacker.ethereal_razor_in_cleave) && !is_true(level.ethereal_razor_in_cleave))
         {
-            mult = 5 * attacker.ethereal_razor_level;
-            final_damage = int(final_damage * mult);
+            er_active = (is_true(attacker.has_ethereal_razor) && isDefined(attacker.ethereal_razor_level) && attacker.ethereal_razor_level > 0);
+            ca_active = (is_true(attacker.has_crusaders_ale) && isDefined(attacker.crusaders_level) && attacker.crusaders_level > 0);
 
-            heal_amount = 50 * attacker.ethereal_razor_level;
-            if(attacker.health < attacker.maxhealth)
+            if(er_active)
             {
-                attacker.health = min(attacker.maxhealth, attacker.health + heal_amount);
-            }
-        }
-        // 2) Melee attacks: x5 damage per level, heal, AND radius cleave attack
-        else if(is_melee && is_true(attacker.has_ethereal_razor) && isDefined(attacker.ethereal_razor_level) && attacker.ethereal_razor_level > 0)
-        {
-            if(!is_true(attacker.ethereal_razor_in_cleave) && !is_true(level.ethereal_razor_in_cleave))
-            {
-                mult = 5 * attacker.ethereal_razor_level;
-                final_damage = int(final_damage * mult);
+                er_mult = 6 * attacker.ethereal_razor_level;
+                final_damage = int(final_damage * er_mult);
 
                 heal_amount = 50 * attacker.ethereal_razor_level;
                 if(attacker.health < attacker.maxhealth)
                 {
                     attacker.health = min(attacker.maxhealth, attacker.health + heal_amount);
                 }
+            }
 
+            if(ca_active)
+            {
+                ca_dmg_mult = 3 + (2 * (attacker.crusaders_level - 1));
+                final_damage = int(final_damage * ca_dmg_mult);
+
+                self.crusaders_last_melee_attacker = attacker;
+                self.crusaders_last_melee_time = GetTime();
+                self.crusaders_last_melee_weapon = weapon;
+
+                if(final_damage < self.health)
+                {
+                    ca_pts_mult = 3 * attacker.crusaders_level;
+                    pc_mult = (isDefined(attacker.point_multiplier) && attacker.point_multiplier > 1) ? attacker.point_multiplier : 1;
+                    zm_mult = attacker maps\mp\zombies\_zm_score::get_points_multiplier(attacker);
+                    hit_extra = int(10 * zm_mult * pc_mult * (ca_pts_mult - 1));
+                    if(hit_extra > 0)
+                    {
+                        attacker maps\mp\zombies\_zm_score::add_to_player_score(hit_extra);
+                        attacker.pers["score"] = attacker.score;
+                    }
+                }
+            }
+
+            if(er_active && is_melee)
+            {
                 attacker thread ethereal_razor_cleave(self, vpoint, final_damage, weapon);
             }
         }
 
-        // Dam-A-Nade: x10 grenades, x2 normal explosives per level
         if(is_true(attacker.has_dam_a_nade) && isDefined(attacker.dam_a_nade_level) && attacker.dam_a_nade_level > 0 && !is_true(attacker.exo_slam_active))
         {
             is_grenade = false;
@@ -5307,13 +6581,18 @@ multi_perks_actor_damage_wrapper( inflictor, attacker, damage, flags, meansofdea
             }
         }
 
-        // Punch Cola (specialty_rof damage multiplier)
         if(attacker hasPerk("specialty_rof") && isDefined(attacker.punchcola_damage_level) && attacker.punchcola_damage_level > 1)
         {
             final_damage = int(final_damage * attacker.punchcola_damage_level);
         }
 
-        // Vigor Rush: bullet weapons create small explosions when shooting zombies
+        if(isDefined(weapon) && weapon != "none" && !is_true(attacker.ethereal_razor_in_cleave) && !is_true(attacker.vigor_rush_in_explosion))
+        {
+            pap_lvl = attacker get_weapon_pap_level(weapon);
+            if(pap_lvl >= 2)
+                final_damage = int(final_damage * pap_lvl);
+        }
+
         if(is_true(attacker.has_vigor_rush) && !is_true(attacker.vigor_rush_in_explosion))
         {
             if(meansofdeath == "MOD_PISTOL_BULLET" || meansofdeath == "MOD_RIFLE_BULLET")
@@ -5348,6 +6627,10 @@ multi_perks_actor_damage_wrapper( inflictor, attacker, damage, flags, meansofdea
                         playfx(level._effect["wood_chunk_destory"], impact_pos, hit_normal);
                 }
 
+                vr_lvl = (isDefined(attacker.vigor_rush_level) && attacker.vigor_rush_level > 0) ? attacker.vigor_rush_level : 1;
+                vr_mult = (vr_lvl <= 1) ? 1 : (2 * (vr_lvl - 1));
+                vr_dmg = 150 * vr_mult;
+
                 attacker.vigor_rush_in_explosion = true;
                 nearby_zombies = get_round_enemy_array();
                 foreach(nz in nearby_zombies)
@@ -5356,17 +6639,16 @@ multi_perks_actor_damage_wrapper( inflictor, attacker, damage, flags, meansofdea
                     {
                         if(distance(nz.origin, impact_pos) <= 60)
                         {
-                            nz dodamage(150, impact_pos, attacker, attacker, "MOD_GRENADE_SPLASH");
+                            nz dodamage(vr_dmg, impact_pos, attacker, attacker, "MOD_GRENADE_SPLASH");
                         }
                     }
                 }
                 attacker.vigor_rush_in_explosion = false;
 
-                final_damage += 150;
+                final_damage += vr_dmg;
             }
         }
 
-        // Fighter's Fizz kill detection
         if(is_true(attacker.fighters_fizz_active) || (attacker maps\mp\zombies\_zm_laststand::player_is_in_laststand() && is_true(attacker.has_fighters_fizz)))
         {
             if(final_damage >= self.health || (isDefined(self.health) && self.health <= 0) || !isAlive(self))
@@ -5375,7 +6657,6 @@ multi_perks_actor_damage_wrapper( inflictor, attacker, damage, flags, meansofdea
             }
         }
 
-        // Guardian Angel Ale recharge kill detection
         if(is_true(attacker.has_guardian_angel) && is_true(attacker.guardian_angel_charging))
         {
             if(final_damage >= self.health || (isDefined(self.health) && self.health <= 0) || !isAlive(self))
@@ -5391,7 +6672,6 @@ multi_perks_actor_damage_wrapper( inflictor, attacker, damage, flags, meansofdea
             }
         }
 
-        // Tactiquilla Sangria multi-kill detection
         if(is_true(attacker.has_tactiquilla))
         {
             if(final_damage >= self.health || (isDefined(self.health) && self.health <= 0) || !isAlive(self))
@@ -5438,11 +6718,9 @@ multi_perks_actor_damage_wrapper( inflictor, attacker, damage, flags, meansofdea
 
 multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, psoffsettime, boneindex )
 {
-    // Exo slide invulnerability
     if(is_true(self.is_sliding))
         return 0;
 
-    // Exo slam fall damage and self-splash damage immunity
     if(is_true(self.exo_slam_active) || is_true(self.is_slamming) || (isDefined(self.last_slam_time) && (GetTime() - self.last_slam_time < 1500)))
     {
         if(smeansofdeath == "MOD_FALLING")
@@ -5457,7 +6735,6 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
             return 0;
     }
 
-    // Guardian Angel Ale invincibility checks
     if(is_true(self.has_guardian_angel) && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(self.fighters_fizz_active))
     {
         if(is_true(self.guardian_angel_active))
@@ -5466,7 +6743,6 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
         if(is_true(self.guardian_angel_buffer_active))
             return 0;
 
-        // If charging and level 2 (upgraded): taking damage grants 0.6s invincibility buffer (first hit connects, subsequent hits blocked)
         if(is_true(self.guardian_angel_charging))
         {
             if(self.guardian_angel_level >= 2)
@@ -5474,7 +6750,7 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
                 self thread guardian_angel_buffer_activate();
             }
         }
-        else // Fully charged: taking damage activates 5 seconds of invincibility!
+        else
         {
             self thread guardian_angel_activate();
             return 0;
@@ -5483,20 +6759,55 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
 
     final_damage = idamage;
 
-    // 1. Who's Who shadow mode fatal damage handling (across ALL maps):
+    has_custom_save = (isDefined(self.e_whos_who_corpse) || is_true(self.has_whos_who) || self hasPerk("specialty_finalstand") || is_true(self.has_fighters_fizz) || (self is_solo_lobby() && is_true(self.has_tombstone))) && !is_true(self.afterlife) && !is_true(self.keep_perks) && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand();
+    saved_lives_cb = undefined;
+    if(has_custom_save && getdvar("mapname") == "zm_prison")
+    {
+        saved_lives_cb = self.lives;
+        self.lives = 0;
+    }
+
+    if(isDefined(level.compat_prev_player_damage_callbacks))
+    {
+        for(i = 0; i < level.compat_prev_player_damage_callbacks.size; i++)
+        {
+            res = self [[ level.compat_prev_player_damage_callbacks[i] ]]( einflictor, eattacker, final_damage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, psoffsettime, boneindex );
+            if(isDefined(res) && res != -1)
+            {
+                final_damage = res;
+                break;
+            }
+        }
+    }
+
+    if(isDefined(saved_lives_cb) && !is_true(self.afterlife))
+    {
+        self.lives = saved_lives_cb;
+    }
+
+    if(final_damage <= 0)
+        return 0;
+
     if(final_damage >= self.health && isDefined(self.e_whos_who_corpse) && !is_true(self.afterlife) && !is_true(self.keep_perks) && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
     {
         corpse = self.e_whos_who_corpse;
         corpse_origin = corpse.origin;
         corpse_angles = corpse.angles;
+        if(!maps\mp\zombies\_zm_utility::check_point_in_enabled_zone(corpse_origin, 1, getentarray("player_volume", "script_noteworthy")))
+        {
+            safe = self get_safe_respawn_point();
+            corpse_origin = safe.origin;
+            corpse_angles = safe.angles;
+        }
 
-        // Teleport back to original downed spot
         self setorigin(corpse_origin);
         self setplayerangles(corpse_angles);
 
         self.whos_who_active = false;
         self.whos_who_finishing = true;
         self.e_whos_who_corpse = undefined;
+        true_lives = isDefined(self.whos_who_saved_lives) ? self.whos_who_saved_lives : self.lives;
+        self.whos_who_saved_lives = undefined;
         self whos_who_remove_perk();
         self.has_whos_who = false;
         self.can_buy_whos_who = true;
@@ -5504,10 +6815,8 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
         self notify("whos_who_ended");
         self thread whos_who_corpse_cleanup(corpse, false);
 
-        // 1A. Fighter's Fizz Priority
         if(is_true(self.has_fighters_fizz) && !is_true(self.fighters_fizz_active))
         {
-            self.fighters_fizz_from_whos_who = true;
             cur_primaries = self getweaponslistprimaries();
             if(isDefined(cur_primaries) && cur_primaries.size > 0)
                 self.fighters_fizz_saved_weapons = cur_primaries;
@@ -5515,22 +6824,8 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
             if(isDefined(cur_w) && cur_w != "none" && !maps\mp\zombies\_zm_utility::is_zombie_perk_bottle(cur_w))
                 self.fighters_fizz_saved_active_weapon = cur_w;
 
-            if(getdvar("mapname") == "zm_prison")
-            {
-                if(!isDefined(self.motd_saved_afterlife_lives))
-                {
-                    self.motd_saved_afterlife_lives = (isDefined(self.lives) && self.lives > 0) ? self.lives : 1;
-                }
-                self.fighters_fizz_saved_lives = self.motd_saved_afterlife_lives;
-                self.lives = 0;
-                self.waiting_to_revive = 1;
-            }
-            else if(self hasPerk("specialty_quickrevive"))
-            {
-                self.fighters_fizz_had_quickrevive = true;
-                self.fighters_fizz_saved_lives = isDefined(self.lives) ? self.lives : 1;
-                self.lives = 0;
-            }
+            self fighters_fizz_prepare_lives(true_lives);
+            self.fighters_fizz_coop_snapshot = self capture_tombstone_snapshot(true);
             self.fighters_fizz_active = true;
             self allowstand(false);
             self allowcrouch(false);
@@ -5540,18 +6835,39 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
 
             self thread maps\mp\zombies\_zm_laststand::playerlaststand(undefined, undefined, 1000, "MOD_SUICIDE", "none", (1,0,0), "none", 0, 0);
             self thread fighters_fizz_active_laststand();
-            return 0; // Absorbs fatal blow on shadow form, transitioning player directly to Fighter's Fizz Last Stand at corpse_origin!
+            return 0;
         }
-        // 1B. Solo Quick Revive Priority (without Fighter's Fizz)
-        else if((flag("solo_game") || getplayers().size <= 1) && (self hasPerk("specialty_quickrevive") || (isDefined(self.lives) && self.lives > 0)) && getdvar("mapname") != "zm_prison")
+        else if(self is_solo_lobby() && is_true(self.has_tombstone))
         {
+            self thread tombstone_solo_finish_after_shadow_down(true_lives, corpse_origin);
+            return 0;
+        }
+        else if(self is_solo_lobby() && ((getdvar("mapname") != "zm_prison" && (self hasPerk("specialty_quickrevive") || (isDefined(true_lives) && true_lives > 0))) || (getdvar("mapname") == "zm_prison" && self hasPerk("specialty_quickrevive"))))
+        {
+            self.had_quickrevive = false;
             if(self hasPerk("specialty_quickrevive"))
             {
                 self unsetperk("specialty_quickrevive");
                 self.num_perks--;
                 self maps\mp\zombies\_zm_perks::set_perk_clientfield("specialty_quickrevive", 0);
             }
-            self.lives = max(0, (isDefined(self.lives) ? self.lives : 1) - 1);
+            if(getdvar("mapname") == "zm_prison")
+            {
+                if(isDefined(self.motd_saved_afterlife_lives))
+                {
+                    self.lives = self.motd_saved_afterlife_lives;
+                    self.motd_saved_afterlife_lives = undefined;
+                }
+                else if(isDefined(true_lives))
+                {
+                    self.lives = true_lives;
+                }
+                self setclientfieldtoplayer("player_lives", self.lives);
+            }
+            else
+            {
+                self.lives = max(0, (isDefined(true_lives) ? true_lives : 1) - 1);
+            }
             playsoundatposition("evt_ww_appear", corpse_origin);
             playfx(level._effect["chugabud_revive_fx"], corpse_origin);
             self iprintlnbold("^3Killed in Shadow Mode! Solo Quick Revive activated!");
@@ -5562,13 +6878,23 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
             self allowcrouch(true);
             self allowprone(true);
             self setstance("stand");
-            expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
-            self setmovespeedscale(expected_scale);
-            return 0; // Absorbs fatal blow, keeping player alive at corpse_origin!
+            if(!isDefined(self.tactiquilla_active_speed_scale))
+            {
+                expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
+                self setmovespeedscale(expected_scale);
+            }
+            if(isDefined(self.whos_who_saved_ext_custom_perks) && self.whos_who_saved_ext_custom_perks.size > 0)
+            {
+                self thread restore_external_custom_perks(self.whos_who_saved_ext_custom_perks);
+                self.whos_who_saved_ext_custom_perks = undefined;
+            }
+            return 0;
         }
-        // 1C. Bleedout / MotD Afterlife
         else
         {
+            self.whos_who_saved_ext_custom_perks = undefined;
+            if(!self is_solo_lobby() && is_true(self.has_tombstone))
+                self.tombstone_coop_pending_stash = self capture_tombstone_snapshot(true);
             self.whos_who_finishing = false;
             if(getdvar("mapname") == "zm_prison")
             {
@@ -5581,7 +6907,6 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
             }
         }
     }
-    // 2. Winter's Wail Emergency Save & Frost Blast logic (prevents down if charges available):
     if(isDefined(self.has_winters_wail) && self.has_winters_wail && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !isDefined(self.e_whos_who_corpse))
     {
         is_zombie_damage = false;
@@ -5600,13 +6925,11 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
 
         if(is_zombie_damage)
         {
-            // If the attacking zombie is currently frozen solid, negate damage
             if(isDefined(eattacker) && isDefined(eattacker.is_frozen) && eattacker.is_frozen)
             {
                 return 0;
             }
 
-            // If recently activated an emergency blast, invulnerability absorbs near-simultaneous hits
             if(isDefined(self.winters_wail_invulnerable) && self.winters_wail_invulnerable)
             {
                 return 0;
@@ -5614,12 +6937,11 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
 
             if(self.winters_wail_charges > 0)
             {
-                // Emergency save condition: health <= 150 OR incoming damage would down the player
                 if(self.health <= 150 || final_damage >= self.health)
                 {
                     self thread winters_wail_blast();
                     self thread winters_wail_emergency_invulnerability(1.5);
-                    return 0; // completely absorbs lethal damage, freezing zombies and saving player!
+                    return 0;
                 }
                 else if(self.health < self.maxhealth && !self.winters_wail_lock)
                 {
@@ -5629,51 +6951,53 @@ multi_perks_player_damage_wrapper( einflictor, eattacker, idamage, idflags, smea
             }
         }
     }
-
-    // 3. Normal fatal damage handling (alive, not in shadow mode) across ALL maps:
     else if(final_damage >= self.health && !is_true(self.afterlife) && !is_true(self.keep_perks) && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(self.whos_who_active))
     {
-        // 3A. Who's Who Priority (ALWAYS activates FIRST across all maps):
+        if(is_true(self.fighters_fizz_active) || is_true(self.fighters_fizz_running) || is_true(self.tombstone_solo_active))
+            return 0;
+
+        if(self is_player_out_of_bounds(smeansofdeath))
+        {
+            safe = self get_safe_respawn_point();
+            self setorigin(safe.origin);
+            self setplayerangles(safe.angles);
+            if(isDefined(self.bleedout_time) && self.bleedout_time <= 0)
+                self.bleedout_time = getDvarFloat("player_lastStandBleedoutTime");
+        }
+
+        if(!self is_solo_lobby() && is_true(self.has_tombstone))
+        {
+            self.tombstone_coop_pending_stash = self capture_tombstone_snapshot(true);
+        }
+
         if((is_true(self.has_whos_who) || self hasPerk("specialty_finalstand")) && !isDefined(self.e_whos_who_corpse) && !is_true(self.whos_who_finishing))
         {
             self.whos_who_active = true;
             self thread whos_who_laststand();
-            return 0; // completely absorbs fatal damage; clone and shadow mode spawned with all perks preserved
+            return 0;
         }
 
-        // 3B. Fighter's Fizz Priority (activates if player does not have Who's Who):
         if(is_true(self.has_fighters_fizz) && !is_true(self.fighters_fizz_active))
         {
-            if(getdvar("mapname") == "zm_prison")
-            {
-                if(!isDefined(self.motd_saved_afterlife_lives))
-                {
-                    self.motd_saved_afterlife_lives = (isDefined(self.lives) && self.lives > 0) ? self.lives : 1;
-                }
-                self.fighters_fizz_saved_lives = self.motd_saved_afterlife_lives;
-                self.lives = 0; // zero lives temporarily so afterlife_player_damage_callback won't trigger afterlife and strip perks
-                self.waiting_to_revive = 1;
-            }
-            else if(self hasPerk("specialty_quickrevive"))
-            {
-                self.fighters_fizz_had_quickrevive = true;
-                self.fighters_fizz_saved_lives = isDefined(self.lives) ? self.lives : 1;
-                self.lives = 0;
-            }
+            self fighters_fizz_prepare_lives(self.lives);
+            self.fighters_fizz_coop_snapshot = self capture_tombstone_snapshot(true);
             self.fighters_fizz_active = true;
-        }
-    }
+            self allowstand(false);
+            self allowcrouch(false);
+            self allowprone(true);
+            self setstance("prone");
+            self setmovespeedscale(0.35);
 
-    if(isDefined(level.compat_prev_player_damage_callbacks))
-    {
-        for(i = 0; i < level.compat_prev_player_damage_callbacks.size; i++)
+            self thread maps\mp\zombies\_zm_laststand::playerlaststand(einflictor, eattacker, final_damage, smeansofdeath, sweapon, vdir, shitloc, psoffsettime, 0);
+            self thread fighters_fizz_active_laststand();
+            return 0;
+        }
+        else if(!is_true(self.has_fighters_fizz) && !is_true(self.fighters_fizz_active) && self is_solo_lobby() && is_true(self.has_tombstone) && !is_true(self.tombstone_solo_active))
         {
-            res = self [[ level.compat_prev_player_damage_callbacks[i] ]]( einflictor, eattacker, final_damage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, psoffsettime, boneindex );
-            if(isDefined(res) && res != -1)
-            {
-                final_damage = res;
-                break;
-            }
+            self tombstone_solo_begin_down();
+            if(!self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
+                self thread maps\mp\zombies\_zm_laststand::playerlaststand(einflictor, eattacker, final_damage, smeansofdeath, sweapon, vdir, shitloc, psoffsettime, 0);
+            return 0;
         }
     }
 
@@ -5889,7 +7213,6 @@ monitor_exo_slide()
 
         cur_stance = self getstance();
 
-        // Player must be on the ground, not downed, and not already sliding
         if(self isonground() && !is_true(self.is_sliding) && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(self.fighters_fizz_active))
         {
             vel = self getvelocity();
@@ -5922,7 +7245,6 @@ do_exo_slide()
     self.is_sliding = true;
     self.last_slide_time = GetTime();
 
-    // Lock player stance in crouch for the duration of the slide
     self setstance("crouch");
 
     angles = self getplayerangles();
@@ -5954,11 +7276,9 @@ do_exo_slide()
         if(!self isonground() || !is_true(self.has_jetpack) || self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
             break;
 
-        // Cancel slide immediately if player drops to prone
         if(self getstance() == "prone")
             break;
 
-        // Cancel slide by jumping
         if(i > 1 && self jumpbuttonpressed())
         {
             self setstance("stand");
@@ -5967,7 +7287,6 @@ do_exo_slide()
             break;
         }
 
-        // Cancel slide by pressing sprint / run button
         if(i > 1 && (self sprintbuttonpressed() || self issprinting()))
         {
             self setstance("stand");
@@ -5983,7 +7302,6 @@ do_exo_slide()
         cur_z = self getvelocity()[2];
         self setvelocity((slide_dir[0] * cur_speed, slide_dir[1] * cur_speed, cur_z));
 
-        // Damage zombies in the direct path of the slide
         if(i % 3 == 0)
         {
             zombies = get_round_enemy_array();
@@ -6070,8 +7388,6 @@ preload_poltergeist_fx_watcher()
     }
 }
 
-// called from custom_zombie_damage_multiplier when a melee attack connects;
-// the effect and the shock wave center on the zombie that was hit
 muscle_milk_attack(zombie, hit_origin)
 {
     self.muscle_milk_cooldown = true;
@@ -6113,7 +7429,6 @@ muscle_milk_cooldown_timer()
 
 custom_zombie_damage_multiplier(mod, hit_location, hit_origin, player, amount)
 {
-    // Fighter's Fizz kill detection (backup)
     if (isdefined(player) && isplayer(player) && (is_true(player.fighters_fizz_active) || (player maps\mp\zombies\_zm_laststand::player_is_in_laststand() && is_true(player.has_fighters_fizz))))
     {
         if (amount >= self.health || !isAlive(self))
@@ -6193,18 +7508,23 @@ monitor_player_weapons()
     self endon("disconnect");
     for(;;)
     {
-        if(!self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(self.is_purchasing) && !is_true(self.afterlife) && !isDefined(self.e_whos_who_corpse))
+        if(!self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(self.is_purchasing) && !is_true(self.afterlife) && !isDefined(self.e_whos_who_corpse) && !is_true(self.fighters_fizz_active) && !is_true(self.fighters_fizz_running) && !is_true(self.fighters_fizz_restoring) && !is_true(self.whos_who_active) && !is_true(self.whos_who_finishing) && !is_true(self.tombstone_solo_active))
         {
             cur_weap = self getcurrentweapon();
             if(isDefined(cur_weap) && cur_weap != "none" && !maps\mp\zombies\_zm_utility::is_zombie_perk_bottle(cur_weap))
             {
                 self.fighters_fizz_saved_active_weapon = cur_weap;
+                if(!self bandolier_skip_weapon(cur_weap))
+                    self bandolier_get_vanilla_stock(cur_weap);
             }
             primaries = self getweaponslistprimaries();
             if(isDefined(primaries) && primaries.size > 0)
             {
                 self.fighters_fizz_saved_weapons = primaries;
             }
+
+            cur_ext = self capture_external_custom_perks();
+            self.saved_ext_custom_perks = cur_ext;
 
             if(is_true(self.has_fighters_fizz))
             {
@@ -6215,6 +7535,8 @@ monitor_player_weapons()
                     if(self hasPerk(p))
                         self.fighters_fizz_saved_perks[self.fighters_fizz_saved_perks.size] = p;
                 }
+                self.fighters_fizz_saved_perks = self append_custom_zm_perks(self.fighters_fizz_saved_perks);
+                self.fighters_fizz_saved_ext_custom_perks = cur_ext;
                 self.fighters_fizz_saved_multi_jugg = self.multi_juggernog_counter;
                 self.fighters_fizz_saved_multi_speedcola = self.multi_speedcola_counter;
                 self.fighters_fizz_saved_multi_staminup = self.multi_staminup_counter;
@@ -6244,7 +7566,12 @@ monitor_player_weapons()
                 self.fighters_fizz_saved_bandolier_stash = self.bandolier_stash;
                 self.fighters_fizz_saved_has_blood_bullets = self.has_blood_bullets;
                 self.fighters_fizz_saved_has_nitrogen = self.has_nitrogen_cooled;
+                self.fighters_fizz_saved_vulture_lvl = isDefined(self.vulture_level) ? self.vulture_level : (is_true(self.has_vulture) ? 1 : 0);
                 self.fighters_fizz_saved_has_vigor_rush = self.has_vigor_rush;
+                self.fighters_fizz_saved_vigor_lvl = isDefined(self.vigor_rush_level) ? self.vigor_rush_level : (is_true(self.has_vigor_rush) ? 1 : 0);
+                self.fighters_fizz_saved_has_crusaders = self.has_crusaders_ale;
+                self.fighters_fizz_saved_crusaders_lvl = isDefined(self.crusaders_level) ? self.crusaders_level : (is_true(self.has_crusaders_ale) ? 1 : 0);
+                self.fighters_fizz_saved_has_tombstone = self.has_tombstone;
                 self.fighters_fizz_saved_has_no_bear = self.has_no_bear_brew;
                 self.fighters_fizz_saved_has_no_bear_upg = self.has_no_bear_brew_upgrade;
                 self.fighters_fizz_saved_pack_a_box_lvl = self.pack_a_box_level;
@@ -6254,6 +7581,11 @@ monitor_player_weapons()
                 self.fighters_fizz_saved_guardian_lvl = self.guardian_angel_level;
                 self.fighters_fizz_saved_has_tactiquilla = self.has_tactiquilla;
                 self.fighters_fizz_saved_tactiquilla_lvl = self.tactiquilla_level;
+            }
+
+            if(is_true(self.has_tombstone) && !is_true(self.tombstone_solo_active))
+            {
+                self.pre_down_tombstone_snapshot = self capture_tombstone_snapshot(true);
             }
         }
         wait 0.25;
@@ -6267,7 +7599,6 @@ fighters_fizz_watcher()
     {
         self waittill("player_downed");
 
-        // If Who's Who is owned, or active, or clone exists, Who's Who has absolute priority!
         if(is_true(self.has_whos_who) || is_true(self.whos_who_active) || isDefined(self.e_whos_who_corpse) || is_true(self.whos_who_finishing))
         {
             if(is_true(self.has_whos_who) && !is_true(self.whos_who_active) && !isDefined(self.e_whos_who_corpse) && !is_true(self.whos_who_finishing))
@@ -6281,24 +7612,23 @@ fighters_fizz_watcher()
         if(!is_true(self.has_fighters_fizz) && !is_true(self.fighters_fizz_active))
             continue;
 
-        self.fighters_fizz_from_whos_who = false;
-        self.fighters_fizz_active = true;
-        if(getdvar("mapname") == "zm_prison")
+        if(is_true(self.fighters_fizz_running))
+            continue;
+
+        if(self is_player_out_of_bounds(undefined))
         {
-            if(!isDefined(self.motd_saved_afterlife_lives))
-            {
-                self.motd_saved_afterlife_lives = (isDefined(self.lives) && self.lives > 0) ? self.lives : 1;
-            }
-            self.fighters_fizz_saved_lives = self.motd_saved_afterlife_lives;
-            self.lives = 0;
-            self.waiting_to_revive = 1;
+            safe = self get_safe_respawn_point();
+            self setorigin(safe.origin);
+            self setplayerangles(safe.angles);
         }
-        else if(self hasPerk("specialty_quickrevive") && !is_true(self.fighters_fizz_had_quickrevive))
+
+        if(!is_true(self.fighters_fizz_active))
         {
-            self.fighters_fizz_had_quickrevive = true;
-            self.fighters_fizz_saved_lives = self.lives;
-            self.lives = 0;
+            self.fighters_fizz_active = true;
+            self fighters_fizz_prepare_lives(self.lives);
         }
+        if(!isDefined(self.fighters_fizz_coop_snapshot))
+            self.fighters_fizz_coop_snapshot = self capture_tombstone_snapshot(true);
         self thread fighters_fizz_active_laststand();
     }
 }
@@ -6314,7 +7644,14 @@ fighters_fizz_active_laststand()
 
     level.no_end_game_check = 1;
 
-    // Force player down into crawl stance and lock out standing and crouching (just prone)
+    if(self is_player_out_of_bounds(undefined))
+    {
+        safe = self get_safe_respawn_point();
+        self setorigin(safe.origin);
+        self setplayerangles(safe.angles);
+    }
+    self.bleedout_time = 30.0;
+
     self allowstand(false);
     self allowcrouch(false);
     self allowprone(true);
@@ -6326,7 +7663,6 @@ fighters_fizz_active_laststand()
 
     self enableweaponcycling();
 
-    // Restore saved primary weapons into player's inventory
     if(isDefined(self.fighters_fizz_saved_weapons) && self.fighters_fizz_saved_weapons.size > 0)
     {
         foreach(w in self.fighters_fizz_saved_weapons)
@@ -6362,14 +7698,8 @@ fighters_fizz_active_laststand()
 
     self iprintlnbold("^3[FIGHTER'S FIZZ ACTIVATED!]^7");
     self iprintlnbold("^2Kill a zombie to self-revive!");
-    if(!is_true(self.fighters_fizz_from_whos_who))
-    {
-        self iprintln("^3[Fighter's Fizz]^7 Press ^2[{+melee}]^7, ^2[{+activate}]^7, or ^2[{+breath_sprint}]^7 to cycle guns");
-    }
 
     self thread fighters_fizz_downed_hud();
-    self thread fighters_fizz_weapon_cycle_watcher();
-    self thread fighters_fizz_listen_weapon_change();
     self thread fighters_fizz_bleedout_timer();
 
     outcome = self waittill_any_return("fighters_fizz_kill", "fighters_fizz_bleedout", "player_revived");
@@ -6378,10 +7708,10 @@ fighters_fizz_active_laststand()
     self.whos_who_finishing = false;
     self.e_whos_who_corpse = undefined;
     self.fighters_fizz_running = undefined;
-    self.fighters_fizz_from_whos_who = undefined;
 
     if(outcome == "fighters_fizz_kill")
     {
+        self.fighters_fizz_restoring = true;
         self.fighters_fizz_active = false;
         self.has_fighters_fizz = false;
 
@@ -6421,9 +7751,28 @@ fighters_fizz_active_laststand()
     {
         self.fighters_fizz_active = false;
         self.has_fighters_fizz = false;
+        self.can_buy_fighters_fizz = true;
+        had_qr = is_true(self.fighters_fizz_had_quickrevive);
+        saved_lives = self.fighters_fizz_saved_lives;
 
-        if(getdvar("mapname") == "zm_prison" && isDefined(self.motd_saved_afterlife_lives) && self.motd_saved_afterlife_lives > 0)
+        if(self is_player_out_of_bounds(undefined))
         {
+            safe = self get_safe_respawn_point();
+            self setorigin(safe.origin);
+            self setplayerangles(safe.angles);
+        }
+
+        if(self is_solo_lobby() && is_true(self.has_tombstone))
+        {
+            self.fighters_fizz_had_quickrevive = false;
+            self.fighters_fizz_saved_lives = undefined;
+            self thread tombstone_solo_revive_from_bleedout(had_qr, saved_lives);
+            return;
+        }
+        else if(getdvar("mapname") == "zm_prison" && isDefined(self.motd_saved_afterlife_lives) && self.motd_saved_afterlife_lives > 0)
+        {
+            self.fighters_fizz_had_quickrevive = false;
+            self.fighters_fizz_saved_lives = undefined;
             self.lives = self.motd_saved_afterlife_lives;
             self.motd_saved_afterlife_lives = undefined;
             self.waiting_to_revive = 1;
@@ -6435,7 +7784,6 @@ fighters_fizz_active_laststand()
             self setstance("stand");
             self setmovespeedscale(1.0);
 
-            // Revive player out of Last Stand first so the Afterlife ghost is not downed!
             self maps\mp\zombies\_zm_laststand::auto_revive(self);
             wait 0.05;
 
@@ -6448,29 +7796,38 @@ fighters_fizz_active_laststand()
             }
             return;
         }
-        else if(is_true(self.fighters_fizz_had_quickrevive))
+        else if(self is_solo_lobby() && getdvar("mapname") != "zm_prison" && (had_qr || (isDefined(saved_lives) && saved_lives > 0)))
         {
             self.fighters_fizz_had_quickrevive = false;
+            self.fighters_fizz_saved_lives = undefined;
             self iprintlnbold("^3Quick Revive Activated! (Last Resort)");
-            if(isDefined(self.fighters_fizz_saved_lives))
-            {
-                self.lives = max(0, self.fighters_fizz_saved_lives - 1);
-            }
+            if(isDefined(saved_lives))
+                self.lives = max(0, saved_lives - 1);
             if(isDefined(self.motd_saved_afterlife_lives))
-            {
                 self.motd_saved_afterlife_lives = undefined;
-            }
+
             self allowstand(true);
             self allowcrouch(true);
             self allowprone(true);
             self setstance("stand");
-            expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
-            self setmovespeedscale(expected_scale);
+            if(!isDefined(self.tactiquilla_active_speed_scale))
+            {
+                expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
+                self setmovespeedscale(expected_scale);
+            }
 
             self maps\mp\zombies\_zm_laststand::auto_revive(self);
         }
         else
         {
+            self.fighters_fizz_had_quickrevive = false;
+            self.fighters_fizz_saved_lives = undefined;
+
+            if(!self is_solo_lobby() && is_true(self.has_tombstone) && isDefined(self.fighters_fizz_coop_snapshot))
+            {
+                self.tombstone_coop_pending_stash = self.fighters_fizz_coop_snapshot;
+            }
+
             players = get_players();
             any_alive = false;
             foreach(p in players)
@@ -6493,7 +7850,7 @@ fighters_fizz_active_laststand()
     }
     else
     {
-        // Teammate revived player
+        self.fighters_fizz_restoring = true;
         self.fighters_fizz_active = false;
         had_qr = is_true(self.fighters_fizz_had_quickrevive);
         saved_lives = self.fighters_fizz_saved_lives;
@@ -6531,83 +7888,6 @@ fighters_fizz_stance_maintainer()
         }
         self setmovespeedscale(0.35);
         wait 0.1;
-    }
-}
-
-fighters_fizz_weapon_cycle_watcher()
-{
-    self endon("disconnect");
-    self endon("death");
-    self endon("fighters_fizz_ended");
-
-    weapons = self.fighters_fizz_saved_weapons;
-    if(!isDefined(weapons) || weapons.size <= 1)
-        return;
-
-    self.fighters_fizz_weapon_idx = 0;
-    active = self getcurrentweapon();
-    for(i = 0; i < weapons.size; i++)
-    {
-        if(weapons[i] == active)
-        {
-            self.fighters_fizz_weapon_idx = i;
-            break;
-        }
-    }
-
-    self thread fighters_fizz_listen_weapon_change();
-
-    while(is_true(self.fighters_fizz_active))
-    {
-        btn_pressed = false;
-        if(self meleeButtonPressed() || self useButtonPressed() || self sprintButtonPressed())
-        {
-            btn_pressed = true;
-        }
-
-        if(btn_pressed)
-        {
-            self.fighters_fizz_weapon_idx = (self.fighters_fizz_weapon_idx + 1) % weapons.size;
-            next_weap = weapons[self.fighters_fizz_weapon_idx];
-            if(self hasWeapon(next_weap))
-            {
-                self enableweaponcycling();
-                self switchtoweaponimmediate(next_weap);
-            }
-
-            while(self meleeButtonPressed() || self useButtonPressed() || self sprintButtonPressed())
-            {
-                wait 0.05;
-            }
-        }
-        wait 0.05;
-    }
-}
-
-fighters_fizz_listen_weapon_change()
-{
-    self endon("disconnect");
-    self endon("death");
-    self endon("fighters_fizz_ended");
-
-    weapons = self.fighters_fizz_saved_weapons;
-    if(!isDefined(weapons) || weapons.size <= 1)
-        return;
-
-    while(is_true(self.fighters_fizz_active))
-    {
-        self waittill("weapon_change", new_weap);
-        if(isDefined(new_weap) && new_weap != "none")
-        {
-            for(i = 0; i < weapons.size; i++)
-            {
-                if(weapons[i] == new_weap)
-                {
-                    self.fighters_fizz_weapon_idx = i;
-                    break;
-                }
-            }
-        }
     }
 }
 
@@ -6656,29 +7936,11 @@ fighters_fizz_downed_hud()
     hud_title.alpha = 1;
     hud_title.color = (1, 0.85, 0.2);
 
-    hud_sub = undefined;
-    if(!is_true(self.fighters_fizz_from_whos_who))
-    {
-        hud_sub = newclienthudelem(self);
-        hud_sub.alignx = "center";
-        hud_sub.aligny = "middle";
-        hud_sub.horzalign = "center";
-        hud_sub.vertalign = "middle";
-        hud_sub.font = "default";
-        hud_sub.y = 142;
-        hud_sub.foreground = true;
-        hud_sub.fontscale = 1.2;
-        hud_sub.alpha = 1;
-        hud_sub.color = (1, 1, 1);
-    }
-
-    self thread fighters_fizz_hud_cleanup(hud_title, hud_sub);
+    self thread fighters_fizz_hud_cleanup(hud_title);
 
     while(is_true(self.fighters_fizz_active) && time_left > 0)
     {
         hud_title settext("^3[FIGHTER'S FIZZ ACTIVE]^7 Kill to revive! Time: ^1" + time_left + "^7s");
-        if(isDefined(hud_sub))
-            hud_sub settext("^2Press [{+melee}], [{+activate}], or [{+breath_sprint}] to switch guns");
 
         wait 1.0;
         time_left--;
@@ -6686,17 +7948,13 @@ fighters_fizz_downed_hud()
 
     if(isDefined(hud_title))
         hud_title destroy();
-    if(isDefined(hud_sub))
-        hud_sub destroy();
 }
 
-fighters_fizz_hud_cleanup(hud_title, hud_sub)
+fighters_fizz_hud_cleanup(hud_title)
 {
     self waittill_any("disconnect", "death", "fighters_fizz_ended");
     if(isDefined(hud_title))
         hud_title destroy();
-    if(isDefined(hud_sub))
-        hud_sub destroy();
 }
 
 fighters_fizz_zombie_death()
@@ -6711,10 +7969,29 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
 {
     self endon("disconnect");
 
+    self.fighters_fizz_restoring = true;
+
     if(!isDefined(had_qr))
         had_qr = is_true(self.fighters_fizz_had_quickrevive);
     if(!isDefined(saved_lives))
         saved_lives = self.fighters_fizz_saved_lives;
+
+    if(!is_true(had_qr))
+    {
+        if(is_true(self.had_quickrevive) || is_true(self.fighters_fizz_saved_has_muscle) || is_true(self.fighters_fizz_saved_has_repairman) || is_true(self.fighters_fizz_saved_has_no_bear) || (isDefined(self.fighters_fizz_saved_pack_a_box_lvl) && self.fighters_fizz_saved_pack_a_box_lvl > 0))
+            had_qr = true;
+        else if(isDefined(self.fighters_fizz_saved_perks))
+        {
+            foreach(sp in self.fighters_fizz_saved_perks)
+            {
+                if(sp == "specialty_quickrevive")
+                {
+                    had_qr = true;
+                    break;
+                }
+            }
+        }
+    }
 
     self.fighters_fizz_had_quickrevive = false;
 
@@ -6729,10 +8006,11 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
     expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
     self setmovespeedscale(expected_scale);
 
-    // Handle Quick Revive restoration without incrementing solo_lives_given or making the machine fly away!
+    // Preserve solo Quick Revive machine uses across Fighter's Fizz restore
     if(is_true(had_qr))
     {
         saved_solo_lives = level.solo_lives_given;
+        self.had_quickrevive = true;
         if(!self hasPerk("specialty_quickrevive"))
         {
             level.solo_game_free_player_quickrevive = 1;
@@ -6757,7 +8035,7 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
         }
     }
 
-    if(flag("solo_game"))
+    if(self is_solo_lobby())
     {
         if(isDefined(saved_lives) && saved_lives > 0)
             self.lives = saved_lives;
@@ -6766,12 +8044,23 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
         else
             self.lives = 1;
     }
+    saved_ext_custom = (isDefined(self.fighters_fizz_coop_snapshot) && isDefined(self.fighters_fizz_coop_snapshot.ext_custom_perks) && self.fighters_fizz_coop_snapshot.ext_custom_perks.size > 0) ? self.fighters_fizz_coop_snapshot.ext_custom_perks : self.fighters_fizz_saved_ext_custom_perks;
+    if((!isDefined(saved_ext_custom) || saved_ext_custom.size == 0) && isDefined(self.whos_who_saved_ext_custom_perks) && self.whos_who_saved_ext_custom_perks.size > 0)
+        saved_ext_custom = self.whos_who_saved_ext_custom_perks;
+    self.fighters_fizz_saved_ext_custom_perks = undefined;
+    self.whos_who_saved_ext_custom_perks = undefined;
     self.fighters_fizz_saved_lives = undefined;
+    self.fighters_fizz_coop_snapshot = undefined;
 
-    if(getdvar("mapname") == "zm_prison" && isDefined(self.motd_saved_afterlife_lives))
+    if(getdvar("mapname") == "zm_prison")
     {
-        self.lives = self.motd_saved_afterlife_lives;
-        self.motd_saved_afterlife_lives = undefined;
+        if(isDefined(self.motd_saved_afterlife_lives))
+        {
+            self.lives = self.motd_saved_afterlife_lives;
+            self.motd_saved_afterlife_lives = undefined;
+        }
+        if(isDefined(self.lives))
+            self setclientfieldtoplayer("player_lives", self.lives);
     }
 
     if(isDefined(self.fighters_fizz_saved_multi_jugg) && self.fighters_fizz_saved_multi_jugg > 1)
@@ -6822,7 +8111,12 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
     }
 
     if(is_true(self.fighters_fizz_saved_has_vulture))
+    {
         self.has_vulture = true;
+        self.vulture_level = (isDefined(self.fighters_fizz_saved_vulture_lvl) && self.fighters_fizz_saved_vulture_lvl > 0) ? self.fighters_fizz_saved_vulture_lvl : 1;
+        self.vulture_price = 3000 * self.vulture_level;
+        self.can_buy_vulture = true;
+    }
 
     if(is_true(self.fighters_fizz_saved_has_jetpack))
     {
@@ -6834,6 +8128,14 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
     {
         self.has_cashback = true;
         self.cashback_level = self.fighters_fizz_saved_cashback_lvl;
+        self.cashback_price = (self.cashback_level >= 1) ? 2000 : 3000;
+        self.can_buy_cashback = (self.cashback_level < 4);
+    }
+
+    if(is_true(self.fighters_fizz_saved_has_tombstone))
+    {
+        self.has_tombstone = true;
+        self.can_buy_tombstone = false;
     }
 
     if(is_true(self.fighters_fizz_saved_has_tactiquilla))
@@ -6902,6 +8204,17 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
     if(is_true(self.fighters_fizz_saved_has_vigor_rush))
     {
         self.has_vigor_rush = true;
+        self.vigor_rush_level = (isDefined(self.fighters_fizz_saved_vigor_lvl) && self.fighters_fizz_saved_vigor_lvl > 0) ? self.fighters_fizz_saved_vigor_lvl : 1;
+        self.vigor_rush_price = 3000 * (self.vigor_rush_level + 1);
+        self.can_buy_vigor_rush = true;
+    }
+
+    if(is_true(self.fighters_fizz_saved_has_crusaders))
+    {
+        self.has_crusaders_ale = true;
+        self.crusaders_level = (isDefined(self.fighters_fizz_saved_crusaders_lvl) && self.fighters_fizz_saved_crusaders_lvl > 0) ? self.fighters_fizz_saved_crusaders_lvl : 1;
+        self.crusaders_price = 2000 * (self.crusaders_level + 1);
+        self.can_buy_crusaders_ale = true;
     }
 
     if(is_true(self.fighters_fizz_saved_has_no_bear))
@@ -6948,6 +8261,9 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
             self.can_buy_guardian_angel = true;
     }
 
+    if(isDefined(saved_ext_custom) && saved_ext_custom.size > 0)
+        self thread restore_external_custom_perks(saved_ext_custom);
+
     self.has_fighters_fizz = false;
     self.can_buy_fighters_fizz = true;
 
@@ -6957,6 +8273,7 @@ fighters_fizz_restore_perks(had_qr, saved_lives)
     self setstance("stand");
     expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
     self setmovespeedscale(expected_scale);
+    self.fighters_fizz_restoring = false;
 }
 
 monitor_spent_points()
@@ -6968,8 +8285,15 @@ monitor_spent_points()
         if(isDefined(player) && isPlayer(player) && is_true(player.has_cashback) && isDefined(points) && points > 0)
         {
             rate = 0.20;
-            if(isDefined(player.cashback_level) && player.cashback_level >= 2)
-                rate = 0.30;
+            if(isDefined(player.cashback_level))
+            {
+                if(player.cashback_level >= 4)
+                    rate = 0.50;
+                else if(player.cashback_level == 3)
+                    rate = 0.45;
+                else if(player.cashback_level == 2)
+                    rate = 0.35;
+            }
 
             refund = int(points * rate);
             if(refund > 0)
@@ -6987,7 +8311,7 @@ repairman_barrier_override(player)
         return false;
 
     cost = 10;
-    pts_multiplier = 4 * player.repairman_level;
+    pts_multiplier = 10 * player.repairman_level;
 
     while(true)
     {
@@ -7041,7 +8365,7 @@ repairman_barrier_override(player)
         if(!maps\mp\zombies\_zm_utility::is_player_valid(player))
             break;
 
-        rr_mult = (isDefined(player.repairman_level) && player.repairman_level > 0) ? (4 * player.repairman_level) : 1;
+        rr_mult = (isDefined(player.repairman_level) && player.repairman_level > 0) ? (10 * player.repairman_level) : 1;
         pc_mult = (isDefined(player.point_multiplier) && player.point_multiplier > 1) ? player.point_multiplier : 1;
         zm_mult = player maps\mp\zombies\_zm_score::get_points_multiplier(player);
         total_desired = int((cost * rr_mult) * pc_mult * zm_mult);
@@ -7173,23 +8497,17 @@ init_multi_perks_magicbox()
     flag_wait("start_zombie_round_logic");
     wait 0.5;
 
-    // Set custom PaP move-in and move-out hooks for Timeslip
     level.custom_pap_move_in = ::timeslip_pap_move_in;
     level.custom_pap_move_out = ::timeslip_pap_move_out;
     replacefunc(maps\mp\zombies\_zm_perks::third_person_weapon_upgrade, ::timeslip_third_person_weapon_upgrade);
 
-    // Hook mystery box joker/teddy bear chance calculation
     if(isDefined(level._zombiemode_chest_joker_chance_override_func))
         level.prev_multi_perks_joker_chance_func = level._zombiemode_chest_joker_chance_override_func;
     level._zombiemode_chest_joker_chance_override_func = ::multi_perks_chest_joker_chance_override;
 
-    // Thread Wunderfizz monitor for Origins
     level thread multi_perks_wunderfizz_monitor();
-
-    // Thread round watcher for No Bear Brew upgrade (move mystery box once per round)
     level thread multi_perks_no_bear_round_watcher();
 
-    // Wait for chests array to exist
     while(!isDefined(level.chests) || level.chests.size == 0)
         wait 0.5;
 
@@ -7207,7 +8525,6 @@ multi_perks_chest_joker_chance_override(chance)
     else if(isDefined(self.chest_user))
         user = self.chest_user;
 
-    // No Bear Brew: strictly prevent teddy bear from appearing
     if(isDefined(user) && isPlayer(user) && is_true(user.has_no_bear_brew))
     {
         return -1;
@@ -7242,7 +8559,7 @@ multi_perks_get_pack_a_box_weapon(weap)
     if(isDefined(def_att) && def_att != "" && def_att != "none")
         valid_atts[valid_atts.size] = def_att;
 
-    // Known weapons where non-optic attachments or missing optics cause invisible sight ADS misalignment
+    // Non-optic attachments cause invisible sights / misaligned ADS on these PaP weapons
     problem_weapons = [];
     problem_weapons["galil_zm"] = true;
     problem_weapons["fal_zm"] = true;
@@ -7256,8 +8573,6 @@ multi_perks_get_pack_a_box_weapon(weap)
             if(!isDefined(a) || a == "" || a == "none")
                 continue;
 
-            // For problem weapons, only allow optic attachments (reflex, acog, targfinder, holo, etc.)
-            // Exclude iron/grip/selectfire/silencer/fmj which cause invisible sights or misaligned ADS
             if(isDefined(problem_weapons[root]))
             {
                 if(a == "grip" || a == "selectfire" || a == "silencer" || a == "fmj" || a == "fastreload" || a == "extclip")
@@ -7295,17 +8610,15 @@ multi_perks_chest_monitor(chest_idx)
     {
         self waittill("trigger", user);
 
-        // Wait a frame so chest_user, weapon_out and _box_open are established by treasure_chest_think
+        // Wait a frame so chest_user, weapon_out and _box_open settle
         wait 0.05;
 
-        // Ignore weapon grab trigger event or if box is already rolling or closing
         if(is_true(self.timeslip_in_progress) || is_true(self.grab_weapon_hint) || !is_true(self.weapon_out))
             continue;
 
         if(!isDefined(user) || !isPlayer(user) || !is_true(self._box_open))
             continue;
 
-        // Timeslip: speeds up or instantly finalizes Mystery Box randomising
         if(is_true(user.has_timeslip))
         {
             is_instant = (isDefined(user.timeslip_level) && user.timeslip_level >= 2);
@@ -7313,11 +8626,9 @@ multi_perks_chest_monitor(chest_idx)
 
             if(!is_instant)
             {
-                // Base Timeslip: short spin (~0.75s)
                 wait 0.75;
             }
 
-            // Verify chest is still open and weapon has not been grabbed/closed in the meantime
             if(!is_true(self._box_open) || !is_true(self.weapon_out) || is_true(self.grab_weapon_hint) || flag("moving_chest_now"))
             {
                 self.timeslip_in_progress = undefined;
@@ -7332,7 +8643,6 @@ multi_perks_chest_monitor(chest_idx)
                 else
                     rand = maps\mp\zombies\_zm_magicbox::treasure_chest_chooseweightedrandomweapon(user);
 
-                // Pack-A-Box check (+20 percent per upgrade level up to 100 percent)
                 if(isDefined(user.pack_a_box_level) && user.pack_a_box_level > 0)
                 {
                     pab_chance = user.pack_a_box_level * 20;
@@ -7353,11 +8663,9 @@ multi_perks_chest_monitor(chest_idx)
                 self.zbarrier.weapon_string = rand;
                 self.grab_weapon_name = rand;
 
-                // Stop the vanilla 40-cycle spawn wait loop and activate grab trigger
                 self.zbarrier notify("box_hacked_respin");
                 wait 0.05;
 
-                // Delete any leftover weapon model and hide/close spin pieces
                 if(isDefined(self.zbarrier.weapon_model))
                 {
                     self.zbarrier.weapon_model delete();
@@ -7392,10 +8700,8 @@ multi_perks_chest_monitor(chest_idx)
         }
         else
         {
-            // Player does not have Timeslip: wait for vanilla randomising loop to conclude
             self.zbarrier waittill_any("randomization_done", "box_hacked_respin");
 
-            // Pack-A-Box check on standard roll
             if(isDefined(user.pack_a_box_level) && user.pack_a_box_level > 0 && !flag("moving_chest_now"))
             {
                 pab_chance = user.pack_a_box_level * 20;
@@ -7478,7 +8784,6 @@ multi_perks_inactive_box_watcher()
         target_idx = -1;
         target_wunderfizz = undefined;
 
-        // Check inactive Mystery Boxes
         if(isDefined(level.chests) && level.chests.size > 1)
         {
             for(i = 0; i < level.chests.size; i++)
@@ -7506,7 +8811,6 @@ multi_perks_inactive_box_watcher()
             }
         }
 
-        // Check inactive Wunderfizz machines on Origins (zm_tomb)
         if(!isDefined(target_chest) && getdvar("mapname") == "zm_tomb")
         {
             wf_machines = getentarray("random_perk_machine", "targetname");
@@ -7576,13 +8880,11 @@ multi_perks_inactive_box_watcher()
                     prompt_active = false;
                     prompt_target_type = undefined;
 
-                    // Hide current active box
                     if(isDefined(active_box))
                     {
                         active_box maps\mp\zombies\_zm_magicbox::hide_chest(1);
                     }
 
-                    // Move to selected inactive location
                     level.chest_index = target_idx;
                     new_box = level.chests[target_idx];
                     new_box maps\mp\zombies\_zm_magicbox::show_chest();
@@ -7648,7 +8950,6 @@ multi_perks_inactive_box_watcher()
                     prompt_active = false;
                     prompt_target_type = undefined;
 
-                    // Deactivate current Wunderfizz
                     level.wunderfizz_is_moving = true;
                     if(isDefined(active_wf))
                     {
@@ -7660,7 +8961,6 @@ multi_perks_inactive_box_watcher()
                         active_wf hidepart("j_ball");
                     }
 
-                    // Activate target Wunderfizz
                     level notify("machine_think");
                     level.random_perk_start_machine = target_wunderfizz;
                     target_wunderfizz thread custom_wunderfizz_machine_think();
@@ -7928,7 +9228,6 @@ init_custom_wunderfizz()
     while(!isDefined(level.random_perk_start_machine))
         wait 0.5;
 
-    // Small delay to ensure initial machine setup is complete
     wait 1.0;
     level notify("machine_think");
     level.random_perk_start_machine thread custom_wunderfizz_machine_think();
@@ -8132,7 +9431,6 @@ custom_wunderfizz_machine_think()
             continue;
         }
 
-        // No Bear Brew: prevent moving / bear bottle
         if(is_true(player.has_no_bear_brew) && self.num_time_used >= self.num_til_moved)
         {
             self.num_til_moved = self.num_time_used + randomintrange(3, 7);
@@ -8170,7 +9468,6 @@ custom_wunderfizz_machine_think()
             self playsound("zmb_rand_perk_start");
             self playloopsound("zmb_rand_perk_loop", 0.5);
 
-            // Timeslip speedup on Der Wunderfizz
             cycle_wait_before = 1.0;
             cycle_time = 3.0;
             if(is_true(player.has_timeslip))
@@ -8189,7 +9486,6 @@ custom_wunderfizz_machine_think()
             self stoploopsound(1);
             self playsound("zmb_rand_perk_stop");
 
-            // No Bear Brew: prevent bear bottle
             if(is_true(player.has_no_bear_brew) && self.num_time_used >= self.num_til_moved)
             {
                 self.num_til_moved = self.num_time_used + randomintrange(3, 7);
@@ -8247,4 +9543,1708 @@ custom_wunderfizz_machine_think()
 
         flag_wait("machine_can_reset");
     }
+}
+
+// =========================================================================
+// Shared Solo, Out-of-Bounds Safety, and Fighter's Fizz / Down Priority
+// =========================================================================
+
+is_solo_lobby()
+{
+    return (flag("solo_game") || get_players().size <= 1);
+}
+
+is_player_out_of_bounds(smeansofdeath)
+{
+    if(!self maps\mp\zombies\_zm::in_enabled_playable_area() || self maps\mp\zombies\_zm::in_kill_brush())
+        return true;
+
+    if(!self isOnGround() && isDefined(smeansofdeath) && (smeansofdeath == "MOD_TRIGGER_HURT" || smeansofdeath == "MOD_FALLING"))
+        return true;
+
+    return false;
+}
+
+monitor_last_safe_position()
+{
+    self endon("disconnect");
+    self endon("death");
+    self notify("monitor_last_safe_pos_singleton");
+    self endon("monitor_last_safe_pos_singleton");
+
+    for(;;)
+    {
+        if(isAlive(self) && self.sessionstate != "spectator" && !self maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(self.afterlife) && !is_true(self.is_zombie) && !is_true(self.fighters_fizz_active) && !is_true(self.tombstone_solo_active))
+        {
+            if(self isOnGround() && self maps\mp\zombies\_zm::in_enabled_playable_area() && !self maps\mp\zombies\_zm::in_kill_brush())
+            {
+                self.last_safe_origin = self.origin;
+                self.last_safe_angles = self.angles;
+            }
+        }
+        wait 0.25;
+    }
+}
+
+get_safe_respawn_point()
+{
+    res = spawnstruct();
+    if(isDefined(self.last_safe_origin) && maps\mp\zombies\_zm_utility::check_point_in_enabled_zone(self.last_safe_origin, 1, getentarray("player_volume", "script_noteworthy")))
+    {
+        res.origin = self.last_safe_origin;
+        res.angles = isDefined(self.last_safe_angles) ? self.last_safe_angles : self.angles;
+        return res;
+    }
+
+    sp = self maps\mp\zombies\_zm_chugabud::chugabud_get_spawnpoint();
+    if(isDefined(sp) && isDefined(sp.origin))
+    {
+        res.origin = sp.origin;
+        res.angles = isDefined(sp.angles) ? sp.angles : self.angles;
+        return res;
+    }
+
+    res.origin = self.origin;
+    res.angles = self.angles;
+    return res;
+}
+
+get_safe_whos_who_shadow_spawnpoint()
+{
+    sp = self maps\mp\zombies\_zm_chugabud::chugabud_get_spawnpoint();
+    if(isDefined(sp) && isDefined(sp.origin))
+        return sp;
+
+    return self get_safe_respawn_point();
+}
+
+multi_perks_oob_monitor_callback()
+{
+    if(getdvar("mapname") == "zm_prison" && is_true(self.afterlife))
+    {
+        if(isDefined(level.original_player_oob_callback) && level.original_player_oob_callback != ::multi_perks_oob_monitor_callback)
+            return self [[ level.original_player_oob_callback ]]();
+        return 1;
+    }
+
+    // If downed in Fighter's Fizz or Solo Tombstone and pushed OOB, relocate safely without killing
+    if(is_true(self.fighters_fizz_active) || is_true(self.tombstone_solo_active))
+    {
+        safe = self get_safe_respawn_point();
+        self setorigin(safe.origin);
+        self setplayerangles(safe.angles);
+        self setvelocity((0, 0, 0));
+        return 0;
+    }
+
+    has_oob_save = is_true(self.has_whos_who) || self hasPerk("specialty_finalstand")
+        || is_true(self.has_fighters_fizz)
+        || (self is_solo_lobby() && is_true(self.has_tombstone))
+        || (self is_solo_lobby() && getdvar("mapname") != "zm_prison" && self hasPerk("specialty_quickrevive") && isDefined(self.lives) && self.lives > 0);
+
+    if(has_oob_save)
+    {
+        safe = self get_safe_respawn_point();
+        self setorigin(safe.origin);
+        self setplayerangles(safe.angles);
+        self setvelocity((0, 0, 0));
+        self thread multi_perks_handle_oob_down(safe);
+        return 0;
+    }
+
+    if(isDefined(level.original_player_oob_callback) && level.original_player_oob_callback != ::multi_perks_oob_monitor_callback)
+        return self [[ level.original_player_oob_callback ]]();
+
+    return 1;
+}
+
+multi_perks_handle_oob_down(safe)
+{
+    self endon("disconnect");
+    self endon("death");
+
+    if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand() || is_true(self.fighters_fizz_active) || is_true(self.tombstone_solo_active))
+        return;
+
+    self setorigin(safe.origin);
+    self setplayerangles(safe.angles);
+    self disableinvulnerability();
+    self dodamage(self.health + 1000, safe.origin, undefined, undefined, "none", "MOD_FALLING");
+}
+
+fighters_fizz_prepare_lives(saved_lives)
+{
+    had_qr_now = self hasPerk("specialty_quickrevive") || is_true(self.had_quickrevive) || is_true(self.fighters_fizz_saved_has_muscle) || is_true(self.fighters_fizz_saved_has_repairman) || is_true(self.fighters_fizz_saved_has_no_bear) || (isDefined(self.fighters_fizz_saved_pack_a_box_lvl) && self.fighters_fizz_saved_pack_a_box_lvl > 0);
+    if(!had_qr_now && isDefined(self.fighters_fizz_saved_perks))
+    {
+        foreach(sp in self.fighters_fizz_saved_perks)
+        {
+            if(sp == "specialty_quickrevive")
+            {
+                had_qr_now = true;
+                break;
+            }
+        }
+    }
+    self.fighters_fizz_had_quickrevive = had_qr_now;
+    self.fighters_fizz_saved_lives = isDefined(saved_lives) ? saved_lives : (isDefined(self.lives) ? self.lives : 0);
+
+    if(getdvar("mapname") == "zm_prison")
+    {
+        if(!isDefined(self.motd_saved_afterlife_lives))
+        {
+            self.motd_saved_afterlife_lives = (isDefined(saved_lives) && saved_lives > 0) ? saved_lives : ((isDefined(self.lives) && self.lives > 0) ? self.lives : 1);
+        }
+        self.fighters_fizz_saved_lives = self.motd_saved_afterlife_lives;
+        self.lives = 0;
+        self.waiting_to_revive = 1;
+    }
+    else if(self.fighters_fizz_had_quickrevive || (self is_solo_lobby() && self.fighters_fizz_saved_lives > 0))
+    {
+        self.lives = 0;
+    }
+}
+
+// =========================================================================
+// Melee Compatibility Classifier & Crusaders Ale
+// =========================================================================
+
+classify_melee_damage(meansofdeath, weapon)
+{
+    if(isDefined(meansofdeath) && meansofdeath == "MOD_MELEE")
+        return "melee";
+
+    if(isDefined(weapon) && weapon != "none")
+    {
+        w = tolower(weapon);
+
+        if(isDefined(meansofdeath) && meansofdeath == "MOD_IMPACT" && issubstr(w, "knife_ballistic"))
+            return "ballistic_blade";
+
+        if(issubstr(w, "one_inch_punch") || issubstr(w, "knife") || issubstr(w, "bowie") || issubstr(w, "sickle") || issubstr(w, "knuckles") || issubstr(w, "spoon") || issubstr(w, "spork") || issubstr(w, "_melee"))
+            return "melee";
+
+        if(issubstr(w, "staff_") && self ismeleeing())
+            return "melee";
+    }
+
+    return "none";
+}
+
+crusaders_zombie_death()
+{
+    attacker = self.attacker;
+    if(!isDefined(attacker) || !isPlayer(attacker))
+    {
+        if(isDefined(self.crusaders_last_melee_attacker) && isPlayer(self.crusaders_last_melee_attacker) && isDefined(self.crusaders_last_melee_time) && (GetTime() - self.crusaders_last_melee_time <= 250))
+            attacker = self.crusaders_last_melee_attacker;
+    }
+
+    if(!isDefined(attacker) || !isPlayer(attacker) || !is_true(attacker.has_crusaders_ale) || !isDefined(attacker.crusaders_level) || attacker.crusaders_level <= 0)
+        return;
+
+    if(randomint(100) < 25)
+    {
+        attacker thread crusaders_heal_shield(0.10);
+    }
+
+    kind = attacker classify_melee_damage(self.damagemod, self.damageweapon);
+    was_melee = (kind != "none") || (isDefined(self.crusaders_last_melee_attacker) && self.crusaders_last_melee_attacker == attacker && isDefined(self.crusaders_last_melee_time) && (GetTime() - self.crusaders_last_melee_time <= 250));
+
+    if(!was_melee)
+        return;
+
+    melee_bonus = 80;
+    if(isDefined(level.zombie_vars) && isDefined(level.zombie_vars["zombie_score_bonus_melee"]))
+        melee_bonus = level.zombie_vars["zombie_score_bonus_melee"];
+
+    base_kill_pts = maps\mp\zombies\_zm_score::get_zombie_death_player_points() + melee_bonus;
+    zm_mult = attacker maps\mp\zombies\_zm_score::get_points_multiplier(attacker);
+    pc_mult = (isDefined(attacker.point_multiplier) && attacker.point_multiplier > 1) ? attacker.point_multiplier : ((isDefined(attacker.multi_pointcrusher_counter) && attacker.multi_pointcrusher_counter > 0) ? (attacker.multi_pointcrusher_counter + 1) : 1);
+
+    ca_pts_mult = 3 * attacker.crusaders_level;
+    extra_pts = int(base_kill_pts * zm_mult * pc_mult * (ca_pts_mult - 1));
+    if(extra_pts > 0)
+    {
+        attacker maps\mp\zombies\_zm_score::add_to_player_score(extra_pts);
+        attacker.pers["score"] = attacker.score;
+    }
+}
+
+crusaders_heal_shield(heal_fraction)
+{
+    if(!is_true(self.hasriotshield) || !isDefined(self.shielddamagetaken) || self.shielddamagetaken <= 0)
+        return;
+
+    damagemax = (isDefined(level.zombie_vars) && isDefined(level.zombie_vars["riotshield_hit_points"])) ? level.zombie_vars["riotshield_hit_points"] : 2250;
+    old_lvl = isDefined(self.shield_damage_level) ? self.shield_damage_level : 0;
+
+    heal_amt = int(damagemax * heal_fraction);
+    if(heal_amt < 50)
+        heal_amt = 50;
+
+    self.shielddamagetaken -= heal_amt;
+    if(self.shielddamagetaken <= 0)
+    {
+        self.shielddamagetaken = 0;
+        if(isDefined(self.player_shield_reset_health))
+            self [[ self.player_shield_reset_health ]]();
+        return;
+    }
+
+    shieldhealth = int(100 * (damagemax - self.shielddamagetaken) / damagemax);
+    new_lvl = (shieldhealth >= 50) ? 0 : ((shieldhealth >= 25) ? 2 : 3);
+    if(new_lvl != old_lvl && isDefined(self.player_shield_apply_damage))
+        self [[ self.player_shield_apply_damage ]](0, 0);
+}
+
+monitor_crusaders_round_repair()
+{
+    self endon("disconnect");
+    self endon("death");
+    self notify("crusaders_round_repair_singleton");
+    self endon("crusaders_round_repair_singleton");
+
+    for(;;)
+    {
+        level waittill("end_of_round");
+        if(isAlive(self) && self.sessionstate != "spectator" && is_true(self.has_crusaders_ale) && is_true(self.hasriotshield) && isDefined(self.shielddamagetaken) && self.shielddamagetaken > 0)
+        {
+            if(isDefined(self.player_shield_reset_health))
+                self [[ self.player_shield_reset_health ]]();
+            else
+                self.shielddamagetaken = 0;
+
+            self iprintln("^2Crusaders Ale repaired your shield for the next round!");
+        }
+    }
+}
+
+// =========================================================================
+// Unified Tombstone Snapshot, Restore, Solo Revive & Co-op Stash
+// =========================================================================
+
+capture_tombstone_snapshot(exclude_tombstone)
+{
+    snap = spawnstruct();
+    snap.perks = [];
+    perk_list = array("specialty_armorvest", "specialty_fastreload", "specialty_longersprint", "specialty_rof", "specialty_quickrevive", "specialty_additionalprimaryweapon", "specialty_deadshot", "specialty_flakjacket", "specialty_scavenger", "specialty_grenadepullback");
+    foreach(p in perk_list)
+    {
+        if(self hasPerk(p))
+            snap.perks[snap.perks.size] = p;
+    }
+    snap.perks = self append_custom_zm_perks(snap.perks);
+    snap.ext_custom_perks = self capture_external_custom_perks();
+    if(snap.ext_custom_perks.size == 0 && isDefined(self.whos_who_saved_ext_custom_perks) && self.whos_who_saved_ext_custom_perks.size > 0)
+        snap.ext_custom_perks = self.whos_who_saved_ext_custom_perks;
+    else if(snap.ext_custom_perks.size == 0 && isDefined(self.saved_ext_custom_perks) && self.saved_ext_custom_perks.size > 0)
+        snap.ext_custom_perks = self.saved_ext_custom_perks;
+
+    snap.multi_juggernog_counter = self.multi_juggernog_counter;
+    snap.multi_speedcola_counter = self.multi_speedcola_counter;
+    snap.multi_staminup_counter = self.multi_staminup_counter;
+    snap.multi_mule_kick_counter = self.multi_mule_kick_counter;
+    snap.weapon_limit_counter = self.weapon_limit_counter;
+    snap.punchcola_damage_level = self.punchcola_damage_level;
+    snap.doubletap_1_level = self.doubletap_1_level;
+    snap.has_winters_wail = is_true(self.has_winters_wail);
+    snap.has_muscle_milk = is_true(self.has_muscle_milk);
+    snap.has_vulture = is_true(self.has_vulture);
+    snap.vulture_level = isDefined(self.vulture_level) ? self.vulture_level : (snap.has_vulture ? 1 : 0);
+    snap.has_jetpack = is_true(self.has_jetpack);
+    snap.has_cashback = is_true(self.has_cashback);
+    snap.cashback_level = isDefined(self.cashback_level) ? self.cashback_level : 0;
+    snap.has_tactiquilla = is_true(self.has_tactiquilla);
+    snap.tactiquilla_level = isDefined(self.tactiquilla_level) ? self.tactiquilla_level : 0;
+    snap.has_repairman = is_true(self.has_repairman);
+    snap.repairman_level = isDefined(self.repairman_level) ? self.repairman_level : 0;
+    snap.has_ethereal_razor = is_true(self.has_ethereal_razor);
+    snap.ethereal_razor_level = isDefined(self.ethereal_razor_level) ? self.ethereal_razor_level : 0;
+    snap.has_dam_a_nade = is_true(self.has_dam_a_nade);
+    snap.dam_a_nade_level = isDefined(self.dam_a_nade_level) ? self.dam_a_nade_level : 0;
+    snap.multi_pointcrusher_counter = self.multi_pointcrusher_counter;
+    snap.point_multiplier = self.point_multiplier;
+    snap.pointcrusher_price = self.pointcrusher_price;
+    snap.has_bandolier_bandit = is_true(self.has_bandolier_bandit);
+    snap.bandolier_bandit_level = isDefined(self.bandolier_bandit_level) ? self.bandolier_bandit_level : 0;
+    snap.bandolier_bandit_price = self.bandolier_bandit_price;
+    snap.bandolier_stash = [];
+    if(isDefined(self.bandolier_stash))
+    {
+        bkeys = getarraykeys(self.bandolier_stash);
+        if(isDefined(bkeys))
+        {
+            foreach(bk in bkeys)
+                snap.bandolier_stash[bk] = self.bandolier_stash[bk];
+        }
+    }
+    snap.has_blood_bullets = is_true(self.has_blood_bullets);
+    snap.has_nitrogen_cooled = is_true(self.has_nitrogen_cooled);
+    snap.has_vigor_rush = is_true(self.has_vigor_rush);
+    snap.vigor_rush_level = isDefined(self.vigor_rush_level) ? self.vigor_rush_level : (snap.has_vigor_rush ? 1 : 0);
+    snap.has_crusaders_ale = is_true(self.has_crusaders_ale);
+    snap.crusaders_level = isDefined(self.crusaders_level) ? self.crusaders_level : (snap.has_crusaders_ale ? 1 : 0);
+    snap.has_no_bear_brew = is_true(self.has_no_bear_brew);
+    snap.has_no_bear_brew_upgrade = is_true(self.has_no_bear_brew_upgrade);
+    snap.pack_a_box_level = isDefined(self.pack_a_box_level) ? self.pack_a_box_level : 0;
+    snap.has_timeslip = is_true(self.has_timeslip);
+    snap.timeslip_level = isDefined(self.timeslip_level) ? self.timeslip_level : 0;
+    snap.has_guardian_angel = is_true(self.has_guardian_angel);
+    snap.guardian_angel_level = isDefined(self.guardian_angel_level) ? self.guardian_angel_level : 0;
+    snap.has_tombstone = (!is_true(exclude_tombstone) && is_true(self.has_tombstone));
+
+    snap.multi_pap_levels = [];
+    if(isDefined(self.multi_pap_levels))
+    {
+        pkeys = getarraykeys(self.multi_pap_levels);
+        if(isDefined(pkeys))
+        {
+            foreach(pk in pkeys)
+                snap.multi_pap_levels[pk] = self.multi_pap_levels[pk];
+        }
+    }
+
+    snap.primaries = [];
+    snap.active_weapon = undefined;
+    cur_w = self getcurrentweapon();
+    if(isDefined(cur_w) && cur_w != "none" && !maps\mp\zombies\_zm_utility::is_zombie_perk_bottle(cur_w))
+        snap.active_weapon = cur_w;
+
+    primaries = self getweaponslistprimaries();
+    if(isDefined(primaries))
+    {
+        foreach(w in primaries)
+        {
+            if(!isDefined(w) || w == "none")
+                continue;
+            wd = spawnstruct();
+            wd.name = w;
+            wd.clip = self getweaponammoclip(w);
+            wd.stock = self getweaponammostock(w);
+            wd.stash = (isDefined(snap.bandolier_stash) && isDefined(snap.bandolier_stash[w])) ? snap.bandolier_stash[w] : 0;
+            wd.pap_level = self get_weapon_pap_level(w);
+            snap.primaries[snap.primaries.size] = wd;
+        }
+    }
+
+    snap.melee_weapon = self maps\mp\zombies\_zm_utility::get_player_melee_weapon();
+    snap.lethal = self maps\mp\zombies\_zm_utility::get_player_lethal_grenade();
+    snap.lethal_clip = (isDefined(snap.lethal) && snap.lethal != "" && self hasweapon(snap.lethal)) ? self getweaponammoclip(snap.lethal) : 0;
+    snap.tactical = self maps\mp\zombies\_zm_utility::get_player_tactical_grenade();
+    snap.tactical_clip = (isDefined(snap.tactical) && snap.tactical != "" && self hasweapon(snap.tactical)) ? self getweaponammoclip(snap.tactical) : 0;
+    snap.mine = self maps\mp\zombies\_zm_utility::get_player_placeable_mine();
+    snap.mine_clip = (isDefined(snap.mine) && snap.mine != "" && self hasweapon(snap.mine)) ? self getweaponammoclip(snap.mine) : 0;
+    snap.hasriotshield = is_true(self.hasriotshield);
+    return snap;
+}
+
+restore_perks_from_snapshot(snap, restore_qr, restore_tombstone)
+{
+    if(!isDefined(snap))
+        return;
+
+    // Restore Mule Kick first so multi-weapon limits apply before weapons are given
+    if(isDefined(snap.multi_mule_kick_counter))
+    {
+        self.multi_mule_kick_counter = snap.multi_mule_kick_counter;
+        self.mule_kick_price = self.starting_mule_kick_price * self.multi_mule_kick_counter;
+    }
+    if(isDefined(snap.weapon_limit_counter))
+        self.weapon_limit_counter = snap.weapon_limit_counter;
+
+    if(isDefined(snap.perks))
+    {
+        foreach(p in snap.perks)
+        {
+            if(p == "specialty_additionalprimaryweapon" && !self hasPerk(p))
+            {
+                self maps\mp\zombies\_zm_perks::give_perk(p);
+                break;
+            }
+        }
+    }
+
+    if(is_true(restore_qr))
+    {
+        has_qr_in_snap = false;
+        if(isDefined(snap.perks))
+        {
+            foreach(p in snap.perks)
+            {
+                if(p == "specialty_quickrevive")
+                {
+                    has_qr_in_snap = true;
+                    break;
+                }
+            }
+        }
+        if(has_qr_in_snap)
+        {
+            self.had_quickrevive = true;
+            if(!self hasPerk("specialty_quickrevive"))
+            {
+                saved_solo_lives = level.solo_lives_given;
+                level.solo_game_free_player_quickrevive = 1;
+                self maps\mp\zombies\_zm_perks::give_perk("specialty_quickrevive");
+                if(isDefined(saved_solo_lives))
+                    level.solo_lives_given = saved_solo_lives;
+                if(isDefined(level.solo_lives_given) && level.solo_lives_given < 3 && flag_exists("solo_revive") && flag("solo_revive"))
+                    flag_clear("solo_revive");
+            }
+        }
+    }
+
+    if(isDefined(snap.perks))
+    {
+        foreach(p in snap.perks)
+        {
+            if(p == "specialty_additionalprimaryweapon" || p == "specialty_quickrevive" || p == "specialty_finalstand")
+                continue;
+            if(!self hasPerk(p))
+                self maps\mp\zombies\_zm_perks::give_perk(p);
+        }
+    }
+
+    if(isDefined(snap.multi_juggernog_counter) && snap.multi_juggernog_counter > 1)
+    {
+        self.multi_juggernog_counter = snap.multi_juggernog_counter;
+        self.jugger_price = self.starting_jugger_price * self.multi_juggernog_counter;
+        self.maxhealth = 250 + ((self.multi_juggernog_counter - 1) * 150);
+        self.health = self.maxhealth;
+    }
+
+    if(isDefined(snap.multi_speedcola_counter) && snap.multi_speedcola_counter > 0)
+    {
+        self.multi_speedcola_counter = snap.multi_speedcola_counter;
+        self.speedcola_price = self.starting_speedcola_price * (self.multi_speedcola_counter + 1);
+    }
+
+    if(isDefined(snap.multi_staminup_counter) && snap.multi_staminup_counter > 0)
+    {
+        self.multi_staminup_counter = snap.multi_staminup_counter;
+        self.staminup_price = self.starting_staminup_price * (self.multi_staminup_counter + 1);
+        self setperk("specialty_unlimitedsprint");
+        self setclientdvar("player_sprintUnlimited", "1");
+        self setclientdvar("player_sprintTime", "999.0");
+    }
+
+    if(isDefined(snap.punchcola_damage_level) && snap.punchcola_damage_level > 1)
+    {
+        self.punchcola_damage_level = snap.punchcola_damage_level;
+        self.multi_punchcola_counter = self.punchcola_damage_level;
+        self.punchcola_price = self.starting_punchcola_price * self.multi_punchcola_counter;
+    }
+
+    if(isDefined(snap.doubletap_1_level) && snap.doubletap_1_level > 0)
+    {
+        self.has_doubletap_1 = true;
+        self.doubletap_1_level = snap.doubletap_1_level;
+        self.doubletap_1_price = self.starting_doubletap_1_price * (self.doubletap_1_level + 1);
+    }
+
+    if(is_true(snap.has_winters_wail))
+    {
+        self.has_winters_wail = true;
+        self.winters_wail_charges = 3;
+    }
+
+    if(is_true(snap.has_muscle_milk))
+    {
+        self.has_muscle_milk = true;
+        self.muscle_milk_cooldown = false;
+        self notify("muscle_milk_restart");
+        self thread monitor_muscle_milk();
+    }
+
+    if(is_true(snap.has_vulture))
+    {
+        self.has_vulture = true;
+        self.vulture_level = (snap.vulture_level > 0) ? snap.vulture_level : 1;
+        self.vulture_price = 3000 * self.vulture_level;
+        self.can_buy_vulture = true;
+    }
+
+    if(is_true(snap.has_jetpack))
+    {
+        self.has_jetpack = true;
+        self thread init_jetpack();
+    }
+
+    if(is_true(snap.has_cashback))
+    {
+        self.has_cashback = true;
+        self.cashback_level = snap.cashback_level;
+        self.cashback_price = (self.cashback_level >= 1) ? 2000 : 3000;
+        self.can_buy_cashback = (self.cashback_level < 4);
+    }
+
+    if(is_true(snap.has_tactiquilla))
+    {
+        self.has_tactiquilla = true;
+        self.tactiquilla_level = snap.tactiquilla_level;
+        self thread tactiquilla_sprint_fire_think();
+        self thread tactiquilla_ammo_refund_think();
+    }
+
+    if(is_true(snap.has_repairman))
+    {
+        self.has_repairman = true;
+        self.repairman_level = snap.repairman_level;
+        self.repairman_price = 2000 * (self.repairman_level + 1);
+    }
+
+    if(is_true(snap.has_ethereal_razor))
+    {
+        self.has_ethereal_razor = true;
+        self.ethereal_razor_level = snap.ethereal_razor_level;
+        self.ethereal_razor_price = 3000 * (self.ethereal_razor_level + 1);
+    }
+
+    if(is_true(snap.has_dam_a_nade))
+    {
+        self.has_dam_a_nade = true;
+        self.dam_a_nade_level = snap.dam_a_nade_level;
+        self.dam_a_nade_price = 2500 * (self.dam_a_nade_level + 1);
+    }
+
+    if(isDefined(snap.multi_pointcrusher_counter) && snap.multi_pointcrusher_counter > 0)
+    {
+        self.multi_pointcrusher_counter = snap.multi_pointcrusher_counter;
+        self.point_multiplier = snap.point_multiplier;
+        if(isDefined(snap.pointcrusher_price))
+            self.pointcrusher_price = snap.pointcrusher_price;
+    }
+
+    if(is_true(snap.has_bandolier_bandit))
+    {
+        self.has_bandolier_bandit = true;
+        self.bandolier_bandit_level = snap.bandolier_bandit_level;
+        self.bandolier_bandit_price = snap.bandolier_bandit_price;
+        if(isDefined(snap.bandolier_stash))
+            self.bandolier_stash = snap.bandolier_stash;
+        self thread bandolier_bandit_think();
+    }
+
+    if(is_true(snap.has_blood_bullets))
+    {
+        self.has_blood_bullets = true;
+        self thread blood_bullets_think();
+    }
+
+    if(is_true(snap.has_nitrogen_cooled))
+    {
+        self.has_nitrogen_cooled = true;
+        self thread nitrogen_cooled_think();
+    }
+
+    if(is_true(snap.has_vigor_rush))
+    {
+        self.has_vigor_rush = true;
+        self.vigor_rush_level = (snap.vigor_rush_level > 0) ? snap.vigor_rush_level : 1;
+        self.vigor_rush_price = 3000 * (self.vigor_rush_level + 1);
+        self.can_buy_vigor_rush = true;
+    }
+
+    if(is_true(snap.has_crusaders_ale))
+    {
+        self.has_crusaders_ale = true;
+        self.crusaders_level = (snap.crusaders_level > 0) ? snap.crusaders_level : 1;
+        self.crusaders_price = 2000 * (self.crusaders_level + 1);
+        self.can_buy_crusaders_ale = true;
+    }
+
+    if(is_true(snap.has_no_bear_brew))
+    {
+        self.has_no_bear_brew = true;
+        if(is_true(snap.has_no_bear_brew_upgrade))
+        {
+            self.has_no_bear_brew_upgrade = true;
+            self.can_move_box_this_round = true;
+        }
+    }
+
+    if(isDefined(snap.pack_a_box_level) && snap.pack_a_box_level > 0)
+    {
+        self.has_pack_a_box = true;
+        self.pack_a_box_level = snap.pack_a_box_level;
+        self.pack_a_box_price = 2500 * (self.pack_a_box_level + 1);
+        self.can_buy_pack_a_box = (self.pack_a_box_level < 5);
+    }
+
+    if(is_true(snap.has_timeslip))
+    {
+        self.has_timeslip = true;
+        self.timeslip_level = snap.timeslip_level;
+        self.can_buy_timeslip = (self.timeslip_level < 2);
+    }
+
+    if(is_true(snap.has_guardian_angel))
+    {
+        self.has_guardian_angel = true;
+        self.guardian_angel_level = snap.guardian_angel_level;
+        self.guardian_angel_active = false;
+        self.guardian_angel_charging = false;
+        self.guardian_angel_kills = self.guardian_angel_kills_needed;
+        self.can_buy_guardian_angel = (self.guardian_angel_level < 2);
+    }
+
+    if(is_true(restore_tombstone) && is_true(snap.has_tombstone))
+    {
+        self.has_tombstone = true;
+        self.can_buy_tombstone = false;
+    }
+    else
+    {
+        self.has_tombstone = false;
+        if(self hasPerk("specialty_fastreload"))
+            self.can_buy_tombstone = true;
+    }
+
+    if(isDefined(snap.ext_custom_perks) && snap.ext_custom_perks.size > 0)
+        self thread restore_external_custom_perks(snap.ext_custom_perks);
+}
+
+restore_weapons_from_snapshot(snap)
+{
+    if(!isDefined(snap))
+        return;
+
+    if(isDefined(snap.multi_pap_levels))
+    {
+        pkeys = getarraykeys(snap.multi_pap_levels);
+        if(isDefined(pkeys))
+        {
+            if(!isDefined(self.multi_pap_levels))
+                self.multi_pap_levels = [];
+            foreach(pk in pkeys)
+                self.multi_pap_levels[pk] = snap.multi_pap_levels[pk];
+        }
+    }
+
+    if(isDefined(snap.primaries) && snap.primaries.size > 0)
+    {
+        cur_primaries = self getweaponslistprimaries();
+        if(isDefined(cur_primaries))
+        {
+            foreach(cw in cur_primaries)
+                self takeweapon(cw);
+        }
+
+        wait_network_frame();
+
+        foreach(wd in snap.primaries)
+        {
+            if(!isDefined(wd) || !isDefined(wd.name) || wd.name == "none")
+                continue;
+
+            opts = self maps\mp\zombies\_zm_weapons::get_pack_a_punch_weapon_options(wd.name);
+            self giveweapon(wd.name, 0, opts);
+            if(isDefined(wd.pap_level) && wd.pap_level >= 1)
+                self set_weapon_pap_level(wd.name, wd.pap_level);
+            self setweaponammoclip(wd.name, isDefined(wd.clip) ? wd.clip : weaponclipsize(wd.name));
+            self setweaponammostock(wd.name, isDefined(wd.stock) ? wd.stock : weaponstartammo(wd.name));
+            if(isDefined(wd.stash) && wd.stash > 0)
+            {
+                if(!isDefined(self.bandolier_stash))
+                    self.bandolier_stash = [];
+                self.bandolier_stash[wd.name] = wd.stash;
+            }
+        }
+
+        if(isDefined(snap.active_weapon) && self hasweapon(snap.active_weapon))
+            self switchtoweapon(snap.active_weapon);
+        else if(isDefined(snap.primaries[0]) && self hasweapon(snap.primaries[0].name))
+            self switchtoweapon(snap.primaries[0].name);
+    }
+
+    if(isDefined(snap.melee_weapon) && snap.melee_weapon != "" && snap.melee_weapon != "none" && snap.melee_weapon != "knife_zm")
+    {
+        self giveweapon(snap.melee_weapon);
+        self maps\mp\zombies\_zm_utility::set_player_melee_weapon(snap.melee_weapon);
+    }
+
+    if(isDefined(snap.lethal) && snap.lethal != "" && snap.lethal_clip > 0)
+    {
+        if(!self hasweapon(snap.lethal))
+            self giveweapon(snap.lethal);
+        self setweaponammoclip(snap.lethal, snap.lethal_clip);
+    }
+
+    if(isDefined(snap.tactical) && snap.tactical != "" && snap.tactical_clip > 0)
+    {
+        if(snap.tactical == "cymbal_monkey_zm" && maps\mp\zombies\_zm_weap_cymbal_monkey::cymbal_monkey_exists())
+        {
+            self maps\mp\zombies\_zm_weap_cymbal_monkey::player_give_cymbal_monkey();
+            self setweaponammoclip("cymbal_monkey_zm", snap.tactical_clip);
+        }
+        else
+        {
+            self giveweapon(snap.tactical);
+            self maps\mp\zombies\_zm_utility::set_player_tactical_grenade(snap.tactical);
+            self setweaponammoclip(snap.tactical, snap.tactical_clip);
+        }
+    }
+
+    if(isDefined(snap.mine) && snap.mine != "" && snap.mine_clip > 0)
+    {
+        self giveweapon(snap.mine);
+        self maps\mp\zombies\_zm_utility::set_player_placeable_mine(snap.mine);
+        self setactionslot(4, "weapon", snap.mine);
+        self setweaponammoclip(snap.mine, snap.mine_clip);
+    }
+
+    if(is_true(snap.hasriotshield) && isDefined(level.riotshield_name))
+    {
+        self maps\mp\zombies\_zm_equipment::equipment_give(level.riotshield_name);
+        if(isDefined(self.player_shield_reset_health))
+            self [[ self.player_shield_reset_health ]]();
+    }
+}
+
+tombstone_clear_endgame_on_death()
+{
+    self endon("tombstone_solo_finished");
+    self waittill_any("death", "disconnect");
+    level.no_end_game_check = undefined;
+}
+
+tombstone_solo_begin_down()
+{
+    self.tombstone_solo_snap = self capture_tombstone_snapshot(true);
+    self.tombstone_saved_lives = self.lives;
+    if(getdvar("mapname") == "zm_prison" && !isDefined(self.motd_saved_afterlife_lives))
+        self.motd_saved_afterlife_lives = (isDefined(self.lives) && self.lives > 0) ? self.lives : 1;
+
+    self.lives = 0;
+    if(getdvar("mapname") == "zm_prison")
+        self.waiting_to_revive = 1;
+
+    self.bleedout_time = 30.0;
+    self.tombstone_solo_active = true;
+    self.fighters_fizz_restoring = true;
+    level.no_end_game_check = 1;
+    self thread tombstone_clear_endgame_on_death();
+    self thread tombstone_solo_revive_thread();
+}
+
+tombstone_solo_revive_thread()
+{
+    self endon("disconnect");
+    self endon("death");
+
+    for(i = 0; i < 20; i++)
+    {
+        if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
+            break;
+        wait 0.05;
+    }
+
+    self.bleedout_time = 30.0;
+    self iprintlnbold("^5[TOMBSTONE SODA]^7 Self-reviving with all perks...");
+    wait 2.0;
+
+    if(self is_player_out_of_bounds(undefined))
+    {
+        safe = self get_safe_respawn_point();
+        self setorigin(safe.origin);
+        self setplayerangles(safe.angles);
+    }
+
+    snap = self.tombstone_solo_snap;
+    saved_lives = self.tombstone_saved_lives;
+    self.tombstone_solo_snap = undefined;
+    self.tombstone_saved_lives = undefined;
+
+    if(isDefined(self.motd_saved_afterlife_lives))
+    {
+        self.lives = self.motd_saved_afterlife_lives;
+        self.motd_saved_afterlife_lives = undefined;
+    }
+    else if(isDefined(saved_lives))
+    {
+        self.lives = saved_lives;
+    }
+
+    if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
+    {
+        self maps\mp\zombies\_zm_laststand::auto_revive(self);
+        while(self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
+            wait 0.05;
+    }
+
+    self enableinvulnerability();
+    wait 0.2;
+    self.has_tombstone = false;
+    self.can_buy_tombstone = false;
+    self allowstand(true);
+    self allowcrouch(true);
+    self allowprone(true);
+    self setstance("stand");
+    self playsound("zmb_perks_packa_ready");
+    self restore_perks_from_snapshot(snap, true, false);
+    if(getdvar("mapname") == "zm_prison" && isDefined(self.lives))
+        self setclientfieldtoplayer("player_lives", self.lives);
+    if(!isDefined(self.tactiquilla_active_speed_scale))
+    {
+        expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
+        self setmovespeedscale(expected_scale);
+    }
+
+    self disableinvulnerability();
+    self.fighters_fizz_restoring = false;
+    self.tombstone_solo_active = false;
+    level.no_end_game_check = undefined;
+    self notify("tombstone_solo_finished");
+    self iprintlnbold("^2Tombstone Soda Activated! All perks preserved (Tombstone spent)!");
+}
+
+tombstone_solo_finish_after_shadow_down(saved_lives, safe_origin)
+{
+    self endon("disconnect");
+    self endon("death");
+
+    snap = self capture_tombstone_snapshot(true);
+    self.tombstone_solo_snap = snap;
+    self.tombstone_saved_lives = isDefined(saved_lives) ? saved_lives : self.lives;
+    if(getdvar("mapname") == "zm_prison" && !isDefined(self.motd_saved_afterlife_lives))
+        self.motd_saved_afterlife_lives = (isDefined(saved_lives) && saved_lives > 0) ? saved_lives : ((isDefined(self.lives) && self.lives > 0) ? self.lives : 1);
+
+    self.lives = 0;
+    if(getdvar("mapname") == "zm_prison")
+        self.waiting_to_revive = 1;
+
+    self.bleedout_time = 30.0;
+    self.tombstone_solo_active = true;
+    self.fighters_fizz_restoring = true;
+    level.no_end_game_check = 1;
+    self.whos_who_finishing = false;
+    self thread tombstone_clear_endgame_on_death();
+
+    if(!self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
+        self thread maps\mp\zombies\_zm_laststand::playerlaststand(undefined, undefined, 1000, "MOD_SUICIDE", "none", (1,0,0), "none", 0, 0);
+
+    self thread tombstone_solo_revive_thread();
+}
+
+tombstone_solo_revive_from_bleedout(had_qr, saved_lives)
+{
+    self endon("disconnect");
+    self endon("death");
+
+    self.tombstone_solo_active = true;
+    self.fighters_fizz_restoring = true;
+    level.no_end_game_check = 1;
+    self thread tombstone_clear_endgame_on_death();
+
+    if(self is_player_out_of_bounds(undefined))
+    {
+        safe = self get_safe_respawn_point();
+        self setorigin(safe.origin);
+        self setplayerangles(safe.angles);
+    }
+
+    if(isDefined(self.motd_saved_afterlife_lives))
+    {
+        self.lives = self.motd_saved_afterlife_lives;
+        self.motd_saved_afterlife_lives = undefined;
+    }
+    else if(isDefined(saved_lives))
+    {
+        self.lives = saved_lives;
+    }
+
+    // Exit laststand before bleedout timer forces spectator
+    self allowstand(true);
+    self allowcrouch(true);
+    self allowprone(true);
+    self setstance("stand");
+    if(self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
+    {
+        self maps\mp\zombies\_zm_laststand::auto_revive(self);
+        while(self maps\mp\zombies\_zm_laststand::player_is_in_laststand())
+            wait 0.05;
+    }
+
+    self enableinvulnerability();
+    self iprintlnbold("^5[TOMBSTONE SODA]^7 Self-reviving with all perks...");
+    wait 0.8;
+
+    self.has_tombstone = false;
+    self.can_buy_tombstone = false;
+    self playsound("zmb_perks_packa_ready");
+
+    if(!is_true(had_qr) && (is_true(self.had_quickrevive) || is_true(self.fighters_fizz_saved_has_muscle) || is_true(self.fighters_fizz_saved_has_repairman) || is_true(self.fighters_fizz_saved_has_no_bear) || (isDefined(self.fighters_fizz_saved_pack_a_box_lvl) && self.fighters_fizz_saved_pack_a_box_lvl > 0)))
+        had_qr = true;
+
+    if(is_true(had_qr))
+    {
+        self.had_quickrevive = true;
+        saved_solo_lives = level.solo_lives_given;
+        if(!self hasPerk("specialty_quickrevive"))
+        {
+            level.solo_game_free_player_quickrevive = 1;
+            self maps\mp\zombies\_zm_perks::give_perk("specialty_quickrevive");
+            if(isDefined(saved_solo_lives))
+                level.solo_lives_given = saved_solo_lives;
+            if(isDefined(level.solo_lives_given) && level.solo_lives_given < 3 && flag_exists("solo_revive") && flag("solo_revive"))
+                flag_clear("solo_revive");
+        }
+    }
+
+    if(isDefined(self.fighters_fizz_saved_multi_mule))
+    {
+        self.multi_mule_kick_counter = self.fighters_fizz_saved_multi_mule;
+        self.mule_kick_price = self.starting_mule_kick_price * self.multi_mule_kick_counter;
+    }
+    if(isDefined(self.fighters_fizz_saved_weapon_limit))
+        self.weapon_limit_counter = self.fighters_fizz_saved_weapon_limit;
+    if(isDefined(self.fighters_fizz_saved_perks))
+    {
+        foreach(p in self.fighters_fizz_saved_perks)
+        {
+            if(p == "specialty_additionalprimaryweapon" && !self hasPerk(p))
+                self maps\mp\zombies\_zm_perks::give_perk(p);
+        }
+        foreach(p in self.fighters_fizz_saved_perks)
+        {
+            if(p == "specialty_quickrevive" || p == "specialty_additionalprimaryweapon" || p == "specialty_finalstand")
+                continue;
+            if(!self hasPerk(p))
+                self maps\mp\zombies\_zm_perks::give_perk(p);
+        }
+    }
+
+    if(isDefined(self.fighters_fizz_coop_snapshot))
+    {
+        self restore_perks_from_snapshot(self.fighters_fizz_coop_snapshot, had_qr, false);
+        self.fighters_fizz_coop_snapshot = undefined;
+    }
+    else if(isDefined(self.fighters_fizz_saved_ext_custom_perks) && self.fighters_fizz_saved_ext_custom_perks.size > 0)
+    {
+        self thread restore_external_custom_perks(self.fighters_fizz_saved_ext_custom_perks);
+    }
+    self.fighters_fizz_saved_ext_custom_perks = undefined;
+    self.whos_who_saved_ext_custom_perks = undefined;
+
+    if(getdvar("mapname") == "zm_prison" && isDefined(self.lives))
+        self setclientfieldtoplayer("player_lives", self.lives);
+
+    self.has_whos_who = false;
+    self.can_buy_whos_who = true;
+    self.has_fighters_fizz = false;
+    self.can_buy_fighters_fizz = true;
+    self.has_tombstone = false;
+
+    if(!isDefined(self.tactiquilla_active_speed_scale))
+    {
+        expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
+        self setmovespeedscale(expected_scale);
+    }
+
+    self disableinvulnerability();
+    self.fighters_fizz_restoring = false;
+    self.tombstone_solo_active = false;
+    level.no_end_game_check = undefined;
+    self notify("tombstone_solo_finished");
+    self iprintlnbold("^2Tombstone Soda Activated! All perks preserved!");
+}
+
+tombstone_coop_watcher()
+{
+    self endon("disconnect");
+    self notify("tombstone_coop_watcher_singleton");
+    self endon("tombstone_coop_watcher_singleton");
+
+    for(;;)
+    {
+        self waittill("player_downed");
+
+        if(self is_solo_lobby())
+            continue;
+
+        if(!is_true(self.has_tombstone) && !isDefined(self.tombstone_coop_pending_stash))
+            continue;
+
+        snap = isDefined(self.tombstone_coop_pending_stash) ? self.tombstone_coop_pending_stash : (isDefined(self.pre_down_tombstone_snapshot) ? self.pre_down_tombstone_snapshot : self capture_tombstone_snapshot(true));
+
+        outcome = self waittill_any_return("player_revived", "bled_out", "death");
+
+        if(outcome == "player_revived")
+        {
+            self.tombstone_coop_pending_stash = undefined;
+            continue;
+        }
+
+        self.has_tombstone = false;
+        self.can_buy_tombstone = false;
+        self.tombstone_coop_pending_stash = undefined;
+
+        stash_origin = self.origin;
+        if(!maps\mp\zombies\_zm_utility::check_point_in_enabled_zone(stash_origin, 1, getentarray("player_volume", "script_noteworthy")) || self maps\mp\zombies\_zm::in_kill_brush())
+        {
+            safe = self get_safe_respawn_point();
+            stash_origin = safe.origin;
+        }
+
+        level thread tombstone_spawn_coop_stash(self, snap, stash_origin, self.angles);
+        return;
+    }
+}
+
+tombstone_spawn_coop_stash(owner, snap, v_origin, v_angles)
+{
+    if(!isDefined(owner) || !isDefined(snap))
+        return;
+
+    if(isDefined(owner.tombstone_coop_stash_ent))
+    {
+        owner.tombstone_coop_stash_ent notify("tombstone_force_cleanup");
+        if(isDefined(owner.tombstone_coop_stash_ent.icon))
+            owner.tombstone_coop_stash_ent.icon delete();
+        owner.tombstone_coop_stash_ent delete();
+    }
+
+    stash_ent = spawn("script_model", v_origin + (0, 0, 40));
+    stash_ent.angles = isDefined(v_angles) ? v_angles : (0, 0, 0);
+    stash_ent setmodel("tag_origin");
+    stash_ent setinvisibletoall();
+    stash_ent setvisibletoplayer(owner);
+
+    model_name = is_true(level.zombiemode_using_tombstone_perk) ? "ch_tombstone1" : "zombie_skull";
+    icon = spawn("script_model", v_origin + (0, 0, 40));
+    icon.angles = stash_ent.angles;
+    icon setmodel(model_name);
+    icon linkto(stash_ent);
+    icon setinvisibletoall();
+    icon setvisibletoplayer(owner);
+    stash_ent.icon = icon;
+    stash_ent.snap = snap;
+
+    owner.tombstone_coop_stash_ent = stash_ent;
+
+    wait_network_frame();
+    if(isDefined(stash_ent) && isDefined(owner))
+    {
+        playfxontag(level._effect["powerup_on"], stash_ent, "tag_origin");
+        owner iprintln("^5[Tombstone]^7 Your personal stash has been dropped!");
+        stash_ent thread tombstone_stash_wobble();
+        level thread tombstone_stash_round_and_pickup_loop(owner, stash_ent);
+    }
+    else
+    {
+        if(isDefined(icon)) icon delete();
+        if(isDefined(stash_ent)) stash_ent delete();
+    }
+}
+
+tombstone_stash_wobble()
+{
+    self endon("death");
+    self endon("tombstone_force_cleanup");
+
+    while(isDefined(self))
+    {
+        self rotateyaw(360, 3);
+        wait 2.9;
+    }
+}
+
+tombstone_stash_cleanup(owner, stash_ent)
+{
+    if(isDefined(stash_ent))
+    {
+        stash_ent notify("tombstone_force_cleanup");
+        if(isDefined(stash_ent.icon))
+            stash_ent.icon delete();
+        stash_ent delete();
+    }
+    if(isDefined(owner))
+        owner.tombstone_coop_stash_ent = undefined;
+}
+
+tombstone_stash_round_and_pickup_loop(owner, stash_ent)
+{
+    stash_ent endon("tombstone_force_cleanup");
+
+    while(isDefined(owner) && isDefined(stash_ent) && (owner.sessionstate == "spectator" || !isAlive(owner)))
+    {
+        wait 0.25;
+    }
+
+    if(!isDefined(owner) || !isDefined(stash_ent))
+    {
+        tombstone_stash_cleanup(owner, stash_ent);
+        return;
+    }
+
+    respawn_round = level.round_number;
+    owner iprintln("^5[Tombstone]^7 Collect your stash! Timer starts on Round " + (respawn_round + 1) + " (60s)!");
+
+    countdown_started = false;
+    countdown_remaining = 60.0;
+    blink_ticks = 0;
+
+    while(isDefined(owner) && isDefined(stash_ent))
+    {
+        if(!countdown_started)
+        {
+            if(level.round_number > respawn_round)
+            {
+                countdown_started = true;
+                countdown_remaining = 60.0;
+                owner iprintlnbold("^3[Tombstone]^7 Next round started! ^160 seconds^7 to collect your stash!");
+            }
+        }
+        else
+        {
+            countdown_remaining -= 0.1;
+            if(countdown_remaining <= 10.0)
+            {
+                blink_ticks++;
+                if(isDefined(stash_ent.icon))
+                {
+                    if(blink_ticks % 2)
+                        stash_ent.icon ghost();
+                    else
+                    {
+                        stash_ent.icon show();
+                        stash_ent.icon setinvisibletoall();
+                        stash_ent.icon setvisibletoplayer(owner);
+                    }
+                }
+            }
+            if(countdown_remaining <= 0.0)
+            {
+                owner iprintln("^1[Tombstone]^7 Your Tombstone stash expired!");
+                tombstone_stash_cleanup(owner, stash_ent);
+                return;
+            }
+        }
+
+        if(isAlive(owner) && owner.sessionstate != "spectator" && !owner maps\mp\zombies\_zm_laststand::player_is_in_laststand() && !is_true(owner.afterlife) && !is_true(owner.is_zombie))
+        {
+            if(distance(owner.origin, stash_ent.origin) < 64)
+            {
+                playfx(level._effect["powerup_grabbed"], stash_ent.origin);
+                owner playsoundtoplayer("zmb_perks_packa_ready", owner);
+                snap = stash_ent.snap;
+                tombstone_stash_cleanup(owner, stash_ent);
+                owner thread tombstone_collect_coop_stash(snap);
+                return;
+            }
+        }
+
+        wait 0.1;
+    }
+
+    tombstone_stash_cleanup(owner, stash_ent);
+}
+
+tombstone_collect_coop_stash(snap)
+{
+    self endon("disconnect");
+    self endon("death");
+
+    if(!isDefined(snap))
+        return;
+
+    self restore_perks_from_snapshot(snap, true, false);
+    wait_network_frame();
+    self restore_weapons_from_snapshot(snap);
+
+    if(!isDefined(self.tactiquilla_active_speed_scale))
+    {
+        expected_scale = (isDefined(self.multi_staminup_counter) && self.multi_staminup_counter > 1) ? (1.0 + (0.10 * self.multi_staminup_counter)) : 1.0;
+        self setmovespeedscale(expected_scale);
+    }
+    self iprintlnbold("^2Tombstone Stash Collected! Weapons & Perks Restored!");
+}
+
+// =========================================================================
+// Multi-Pack-a-Punch Weapon Scaling System
+// =========================================================================
+
+multi_pap_get_weapon_key(weap)
+{
+    if(!isDefined(weap) || weap == "" || weap == "none")
+        return "none";
+
+    w = self maps\mp\zombies\_zm_weapons::switch_from_alt_weapon(weap);
+    w = tolower(w);
+    w = maps\mp\zombies\_zm_weapons::get_base_name(w);
+    return w;
+}
+
+is_weapon_pap_eligible_for_multi(weap)
+{
+    if(!isDefined(weap) || weap == "" || weap == "none")
+        return false;
+    if(maps\mp\zombies\_zm_utility::is_zombie_perk_bottle(weap) || is_offhand_weapon(weap) || is_placeable_mine(weap) || is_equipment(weap))
+        return false;
+    if(maps\mp\zombies\_zm_utility::is_melee_weapon(weap) && !issubstr(tolower(weap), "knife_ballistic"))
+        return false;
+
+    w = tolower(weap);
+    return (self maps\mp\zombies\_zm_weapons::is_weapon_upgraded(w) || issubstr(w, "_upgraded"));
+}
+
+get_weapon_pap_level(weap)
+{
+    if(!self is_weapon_pap_eligible_for_multi(weap))
+        return 0;
+
+    key = self multi_pap_get_weapon_key(weap);
+    if(!isDefined(self.multi_pap_levels))
+        self.multi_pap_levels = [];
+
+    if(!isDefined(self.multi_pap_levels[key]) || self.multi_pap_levels[key] < 1)
+        return 1;
+
+    return self.multi_pap_levels[key];
+}
+
+set_weapon_pap_level(weap, lvl)
+{
+    key = self multi_pap_get_weapon_key(weap);
+    if(key == "none")
+        return;
+    if(!isDefined(self.multi_pap_levels))
+        self.multi_pap_levels = [];
+    self.multi_pap_levels[key] = lvl;
+}
+
+get_active_powered_pap_trigger()
+{
+    pap_trigs = getentarray("specialty_weapupgrade", "script_noteworthy");
+    if(!isDefined(pap_trigs) || pap_trigs.size == 0)
+        pap_trigs = getentarray("zombie_vending_upgrade", "targetname");
+    if(!isDefined(pap_trigs))
+        return undefined;
+
+    for(i = 0; i < pap_trigs.size; i++)
+    {
+        t = pap_trigs[i];
+        if(!isDefined(t))
+            continue;
+        if(distance(self.origin, t.origin) > 90)
+            continue;
+        if(!t maps\mp\zombies\_zm_power::pap_is_on())
+            continue;
+        if(getdvar("mapname") == "zm_tomb" && !flag("all_zones_captured"))
+            continue;
+        return t;
+    }
+    return undefined;
+}
+
+update_multi_pap_huds(show_prompt, prompt_text, cur_pap_lvl)
+{
+    if(show_prompt)
+    {
+        if(!isDefined(self.multi_pap_prompt_hud))
+        {
+            hud = newclienthudelem(self);
+            hud.alignx = "center";
+            hud.aligny = "middle";
+            hud.horzalign = "center";
+            hud.vertalign = "middle";
+            hud.font = "default";
+            hud.y = 115;
+            hud.foreground = true;
+            hud.fontscale = 1.25;
+            hud.hidewhendead = true;
+            hud.hidewheninmenu = true;
+            hud.color = (1, 0.9, 0.3);
+            self.multi_pap_prompt_hud = hud;
+        }
+        self.multi_pap_prompt_hud settext(prompt_text);
+        self.multi_pap_prompt_hud.alpha = 1;
+    }
+    else if(isDefined(self.multi_pap_prompt_hud))
+    {
+        self.multi_pap_prompt_hud.alpha = 0;
+    }
+
+    if(isDefined(cur_pap_lvl) && cur_pap_lvl >= 1)
+    {
+        if(!isDefined(self.multi_pap_lvl_hud))
+        {
+            bhud = newclienthudelem(self);
+            bhud.alignx = "right";
+            bhud.aligny = "bottom";
+            bhud.horzalign = "user_right";
+            bhud.vertalign = "user_bottom";
+            bhud.x = -25;
+            bhud.y = -62;
+            bhud.font = "default";
+            bhud.fontscale = 1.3;
+            bhud.color = (0.4, 0.85, 1.0);
+            bhud.foreground = true;
+            bhud.hidewhendead = true;
+            bhud.hidewheninmenu = true;
+            self.multi_pap_lvl_hud = bhud;
+        }
+        x_pos = -25;
+        if(isDefined(self.bandolier_hud) && self.bandolier_hud.alpha > 0 && isDefined(self.bandolier_last_stash) && self.bandolier_last_stash > 0)
+        {
+            stash_str = "" + self.bandolier_last_stash;
+            x_pos = -25 - ((stash_str.size + 3) * 8) - 10;
+        }
+        self.multi_pap_lvl_hud.x = x_pos;
+        self.multi_pap_lvl_hud.y = -62;
+
+        txt = "^5[Lv." + cur_pap_lvl + "]^7";
+        if(!isDefined(self.multi_pap_last_badge) || self.multi_pap_last_badge != txt)
+        {
+            self.multi_pap_last_badge = txt;
+            self.multi_pap_lvl_hud settext(txt);
+        }
+        self.multi_pap_lvl_hud.alpha = 1;
+    }
+    else if(isDefined(self.multi_pap_lvl_hud))
+    {
+        self.multi_pap_lvl_hud.alpha = 0;
+    }
+}
+
+monitor_multi_pap_machine()
+{
+    self endon("disconnect");
+    self endon("death");
+    self notify("multi_pap_monitor_singleton");
+    self endon("multi_pap_monitor_singleton");
+
+    last_pap_time = 0;
+
+    for(;;)
+    {
+        if(!isAlive(self) || self.sessionstate == "spectator" || self maps\mp\zombies\_zm_laststand::player_is_in_laststand() || is_true(self.afterlife) || is_true(self.is_purchasing))
+        {
+            self update_multi_pap_huds(false, "", 0);
+            wait 0.15;
+            continue;
+        }
+
+        cur_weap = self getCurrentWeapon();
+        pap_lvl = self get_weapon_pap_level(cur_weap);
+        pap_trig = undefined;
+        can_use_pap = !flag("pack_machine_in_use") && !is_true(level.pap_moving) && !self isswitchingweapons() && !is_true(self.machine_is_in_use) && !(isDefined(self.is_drinking) && self.is_drinking > 0) && !self isthrowinggrenade() && self maps\mp\zombies\_zm_magicbox::can_buy_weapon();
+        if(pap_lvl >= 1 && can_use_pap)
+        {
+            pap_trig = self get_active_powered_pap_trigger();
+            if(isDefined(pap_trig) && isDefined(level.custom_pap_validation))
+            {
+                if(!(pap_trig [[ level.custom_pap_validation ]](self)))
+                    pap_trig = undefined;
+            }
+        }
+
+        if(isDefined(pap_trig) && pap_lvl >= 1)
+        {
+            base_cost = (isDefined(pap_trig.cost) && pap_trig.cost <= 1000) ? pap_trig.cost : 5000;
+            upgrade_cost = base_cost * (pap_lvl + 1);
+            next_lvl = pap_lvl + 1;
+            prompt = "Press ^3[{+melee}]^7 for Multi-Pack-a-Punch Lv." + next_lvl + " (x" + next_lvl + " Dmg) ^3[Cost: " + upgrade_cost + "]";
+            self update_multi_pap_huds(true, prompt, pap_lvl);
+
+            if(self meleeButtonPressed() && (GetTime() - last_pap_time >= 500))
+            {
+                if(self.score >= upgrade_cost)
+                {
+                    last_pap_time = GetTime();
+                    self perform_multi_pap_upgrade(cur_weap, upgrade_cost, next_lvl, pap_trig);
+                    while(self meleeButtonPressed())
+                        wait 0.05;
+                }
+                else
+                {
+                    self playsound("deny");
+                    self maps\mp\zombies\_zm_audio::create_and_play_dialog("general", "perk_deny", undefined, 0);
+                    while(self meleeButtonPressed())
+                        wait 0.05;
+                }
+            }
+        }
+        else
+        {
+            self update_multi_pap_huds(false, "", pap_lvl);
+        }
+
+        wait 0.1;
+    }
+}
+
+multi_pap_watch_blackout_abort(pap_trig)
+{
+    pap_trig endon("pap_taken");
+    pap_trig endon("pap_timeout");
+    pap_trig endon("pap_player_disconnected");
+    pap_trig endon("multi_pap_cleanup_done");
+    level waittill("Pack_A_Punch_off");
+    pap_trig notify("pap_blackout");
+}
+
+multi_pap_wait_for_timeout(packa_timer, player)
+{
+    self endon("pap_taken");
+    self endon("pap_player_disconnected");
+    self endon("pap_blackout");
+    timeout_s = isDefined(level.packapunch_timeout) ? level.packapunch_timeout : 15;
+    wait timeout_s;
+    self notify("pap_timeout");
+    if(isDefined(packa_timer))
+    {
+        packa_timer stoploopsound(0.05);
+        packa_timer playsound("zmb_perks_packa_deny");
+    }
+    if(isDefined(player))
+    {
+        player maps\mp\zombies\_zm_stats::increment_client_stat("pap_weapon_not_grabbed");
+        player maps\mp\zombies\_zm_stats::increment_player_stat("pap_weapon_not_grabbed");
+    }
+}
+
+multi_pap_wait_for_disconnect(player)
+{
+    self endon("pap_taken");
+    self endon("pap_timeout");
+    self endon("pap_blackout");
+    while(isDefined(player))
+        wait 0.1;
+    self notify("pap_player_disconnected");
+}
+
+multi_pap_session_cleanup(packa_timer, pickup_trig, player)
+{
+    self waittill_any("pap_timeout", "pap_taken", "pap_player_disconnected", "pap_blackout");
+    self notify("multi_pap_cleanup_done");
+    self.current_weapon = "";
+    self.upgrade_name = undefined;
+
+    if(isDefined(pickup_trig))
+        pickup_trig delete();
+
+    if(isDefined(packa_timer))
+    {
+        packa_timer stoploopsound(0.05);
+        packa_timer delete();
+    }
+
+    if(isDefined(self.worldgun) && isDefined(self.worldgun.worldgundw))
+        self.worldgun.worldgundw delete();
+    if(isDefined(self.worldgun))
+        self.worldgun delete();
+
+    if(isDefined(player) && isAlive(player))
+    {
+        release_wait = 0;
+        while(isDefined(player) && isAlive(player) && player useButtonPressed() && release_wait < 40)
+        {
+            wait 0.05;
+            release_wait++;
+        }
+        wait 0.15;
+    }
+
+    restore_cost = isDefined(self.cost) ? self.cost : 5000;
+    if(isDefined(level.zombiemode_reusing_pack_a_punch) && level.zombiemode_reusing_pack_a_punch)
+        self sethintstring(&"ZOMBIE_PERK_PACKAPUNCH_ATT", restore_cost);
+    else
+        self sethintstring(&"ZOMBIE_PERK_PACKAPUNCH", restore_cost);
+
+    self setvisibletoall();
+    self enable_trigger();
+    self.pack_player = undefined;
+    flag_clear("pack_machine_in_use");
+}
+
+multi_pap_wait_for_player_to_take(player, base_weap, next_lvl, packa_timer, pickup_trig)
+{
+    self endon("pap_timeout");
+    self endon("pap_player_disconnected");
+    self endon("pap_blackout");
+    level endon("Pack_A_Punch_off");
+
+    while(isDefined(pickup_trig) && isDefined(player))
+    {
+        if(player isTouching(pickup_trig) && player useButtonPressed())
+        {
+            current_weapon = player getCurrentWeapon();
+            if(maps\mp\zombies\_zm_utility::is_player_valid(player) && !(isDefined(player.is_drinking) && player.is_drinking > 0) && !is_placeable_mine(current_weapon) && !is_equipment(current_weapon) && level.revive_tool != current_weapon && "none" != current_weapon)
+            {
+                pickup_trig delete();
+                self notify("pap_taken");
+                player notify("pap_taken");
+                player.pap_used = 1;
+                player maps\mp\zombies\_zm_stats::increment_client_stat("pap_weapon_grabbed");
+                player maps\mp\zombies\_zm_stats::increment_player_stat("pap_weapon_grabbed");
+                player thread maps\mp\zombies\_zm_utility::do_player_general_vox("general", "pap_arm", 15, 100);
+
+                if(isDefined(packa_timer))
+                    packa_timer stoploopsound(0.05);
+
+                weapon_limit = player custom_get_player_weapon_limit(player);
+                player maps\mp\zombies\_zm_weapons::take_fallback_weapon();
+                if(player hasweapon(base_weap))
+                    player takeweapon(base_weap);
+                primaries = player getweaponslistprimaries();
+
+                if(isDefined(primaries) && primaries.size >= weapon_limit)
+                    player maps\mp\zombies\_zm_weapons::weapon_give(base_weap);
+                else
+                    player giveweapon(base_weap, 0, player maps\mp\zombies\_zm_weapons::get_pack_a_punch_weapon_options(base_weap));
+
+                player switchtoweapon(base_weap);
+                player set_weapon_pap_level(base_weap, next_lvl);
+
+                clip_sz = weaponclipsize(base_weap);
+                if(isDefined(clip_sz) && clip_sz > 0)
+                    player setweaponammoclip(base_weap, clip_sz);
+
+                max_stock = player bandolier_get_vanilla_stock(base_weap);
+                if(isDefined(max_stock) && max_stock > 0)
+                {
+                    player setweaponammostock(base_weap, max_stock);
+                    if(player getweaponammostock(base_weap) < max_stock)
+                        player GiveMaxAmmo(base_weap);
+                }
+
+                if(is_true(player.has_bandolier_bandit) && !player bandolier_skip_weapon(base_weap))
+                {
+                    stash_max = player bandolier_get_stash_max(base_weap);
+                    if(stash_max > 0)
+                    {
+                        if(!isDefined(player.bandolier_stash))
+                            player.bandolier_stash = [];
+                        player.bandolier_stash[base_weap] = stash_max;
+                    }
+                    if(isDefined(player.bandolier_prev_stock))
+                        player.bandolier_prev_stock[base_weap] = player getweaponammostock(base_weap);
+                }
+
+                player playsound("zmb_perks_packa_ready");
+                player iprintlnbold("^5Multi-Pack-a-Punch Level " + next_lvl + "! ^3Weapon Damage: x" + next_lvl + "!");
+                return;
+            }
+        }
+        wait 0.05;
+    }
+}
+
+perform_multi_pap_upgrade(weap, cost, next_lvl, pap_trig)
+{
+    self.is_purchasing = true;
+    self.machine_is_in_use = true;
+    self update_multi_pap_huds(false, "", 0);
+
+    base_weap = self maps\mp\zombies\_zm_weapons::switch_from_alt_weapon(weap);
+    perk_machine = undefined;
+    if(isDefined(pap_trig))
+    {
+        perk_machine = isDefined(pap_trig.perk_machine) ? pap_trig.perk_machine : (isDefined(pap_trig.target) ? getent(pap_trig.target, "targetname") : undefined);
+        if(!isDefined(pap_trig.perk_machine) && isDefined(perk_machine))
+            pap_trig.perk_machine = perk_machine;
+    }
+
+    has_pap_anim = isDefined(pap_trig) && isDefined(perk_machine) && isDefined(level.machine_assets) && isDefined(level.machine_assets["packapunch"]) && isDefined(level.machine_assets["packapunch"].weapon);
+    if(has_pap_anim)
+    {
+        trig_origin = pap_trig.origin;
+        pap_trig.pack_player = self;
+        flag_set("pack_machine_in_use");
+        self maps\mp\_demo::bookmark("zm_player_use_packapunch", gettime(), self);
+        self maps\mp\zombies\_zm_stats::increment_client_stat("use_pap");
+        self maps\mp\zombies\_zm_stats::increment_player_stat("use_pap");
+
+        self maps\mp\zombies\_zm_score::minus_to_player_score(cost, 1);
+        level notify("spent_points", self, cost);
+        playsoundatposition("evt_bottle_dispense", trig_origin);
+        pap_trig thread maps\mp\zombies\_zm_audio::play_jingle_or_stinger("mus_perks_packa_sting");
+        self maps\mp\zombies\_zm_audio::create_and_play_dialog("weapon_pickup", "upgrade_wait");
+        pap_trig setinvisibletoall();
+        pap_trig disable_trigger();
+        self thread maps\mp\zombies\_zm_utility::do_player_general_vox("general", "pap_wait", 10, 100);
+
+        packa_timer = spawn("script_origin", trig_origin);
+        pickup_trig = spawn("trigger_radius", trig_origin, 1, 75, 100);
+        pickup_trig setcursorhint("HINT_NOICON");
+        pickup_trig sethintstring("");
+        pickup_trig setinvisibletoall();
+
+        pap_trig thread maps\mp\zombies\_zm_perks::destroy_weapon_in_blackout(self);
+        pap_trig thread maps\mp\zombies\_zm_perks::destroy_weapon_on_disconnect(self);
+        pap_trig thread multi_pap_watch_blackout_abort(pap_trig);
+        pap_trig thread multi_pap_session_cleanup(packa_timer, pickup_trig, self);
+
+        self thread maps\mp\zombies\_zm_perks::do_knuckle_crack();
+        pap_trig.current_weapon = base_weap;
+        worldgun_res = self timeslip_third_person_weapon_upgrade(base_weap, base_weap, undefined, perk_machine, pap_trig);
+
+        self.machine_is_in_use = false;
+        self.is_purchasing = false;
+
+        if(!isDefined(worldgun_res) || !flag("pack_machine_in_use"))
+            return;
+
+        if(isDefined(pickup_trig))
+        {
+            pickup_trig sethintstring("Hold ^3[{+activate}]^7 for Upgraded Weapon");
+            pickup_trig setvisibletoplayer(self);
+        }
+        if(isDefined(packa_timer))
+            packa_timer playloopsound("zmb_perks_packa_ticktock");
+
+        pap_trig thread multi_pap_wait_for_player_to_take(self, base_weap, next_lvl, packa_timer, pickup_trig);
+        pap_trig thread multi_pap_wait_for_timeout(packa_timer, self);
+        pap_trig thread multi_pap_wait_for_disconnect(self);
+        return;
+    }
+
+    self playsound("zmb_cha_ching");
+    self maps\mp\zombies\_zm_score::minus_to_player_score(cost, 1);
+    level notify("spent_points", self, cost);
+    self playsound("zmb_perks_packa_upgrade");
+    if(isDefined(pap_trig))
+        playfx(level._effect["powerup_grabbed"], pap_trig.origin + (0, 0, 30));
+
+    wait_t = 0.8;
+    if(is_true(self.has_timeslip))
+        wait_t = (isDefined(self.timeslip_level) && self.timeslip_level >= 2) ? 0.15 : 0.4;
+    wait wait_t;
+
+    if(isAlive(self) && self hasweapon(base_weap))
+    {
+        self set_weapon_pap_level(base_weap, next_lvl);
+        clip_sz = weaponclipsize(base_weap);
+        if(isDefined(clip_sz) && clip_sz > 0)
+            self setweaponammoclip(base_weap, clip_sz);
+
+        max_stock = self bandolier_get_vanilla_stock(base_weap);
+        if(isDefined(max_stock) && max_stock > 0)
+        {
+            self setweaponammostock(base_weap, max_stock);
+            if(self getweaponammostock(base_weap) < max_stock)
+                self GiveMaxAmmo(base_weap);
+        }
+
+        if(is_true(self.has_bandolier_bandit) && !self bandolier_skip_weapon(base_weap))
+        {
+            stash_max = self bandolier_get_stash_max(base_weap);
+            if(stash_max > 0)
+            {
+                if(!isDefined(self.bandolier_stash))
+                    self.bandolier_stash = [];
+                self.bandolier_stash[base_weap] = stash_max;
+            }
+            if(isDefined(self.bandolier_prev_stock))
+                self.bandolier_prev_stock[base_weap] = self getweaponammostock(base_weap);
+        }
+
+        self playsound("zmb_perks_packa_ready");
+        self iprintlnbold("^5Multi-Pack-a-Punch Level " + next_lvl + "! ^3Weapon Damage: x" + next_lvl + "!");
+    }
+
+    self.machine_is_in_use = false;
+    self.is_purchasing = false;
 }
